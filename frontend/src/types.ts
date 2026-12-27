@@ -163,6 +163,7 @@ export interface Notification {
 }
 
 export interface SharedDocument {
+  emailStatus?: "not_requested" | "sending" | "unavailable";
   _id: string;
   documentId: string;
   documentTitle: string;
@@ -283,6 +284,8 @@ export interface VaultMember {
   memberUserId: string | VaultMemberUser | null;
   memberEmail: string;
   role: VaultRole;
+  documentScope?: "all" | "selected";
+  documentIds?: string[];
   status: VaultMemberStatus;
   inviteToken: string;
   inviteExpiresAt: string;

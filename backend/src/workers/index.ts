@@ -6,8 +6,6 @@
  * Handles graceful shutdown on SIGTERM / SIGINT.
  */
 
-import dns from "node:dns";
-dns.setServers(["8.8.8.8", "8.8.4.4"]);
 
 import type { Worker } from "bullmq";
 import { connectDB, disconnectDB } from "../config/db.js";

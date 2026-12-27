@@ -6,7 +6,7 @@
 # =============================================================================
 
 # ─── Stage 1: Builder ─────────────────────────────────────────────────────────
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 
 # Install build dependencies needed by some native npm packages (sharp, bcrypt)
 RUN apk add --no-cache python3 make g++
@@ -28,10 +28,10 @@ COPY src ./src
 RUN npm run build
 
 # ─── Stage 2: Production ──────────────────────────────────────────────────────
-FROM node:20-alpine AS production
+FROM node:24-alpine AS production
 
 # Security: run as non-root user
-RUN addgroup -S certivault && adduser -S certivault -G certivault
+RUN addgroup -S -g 1001 certivault && adduser -S -u 1001 certivault -G certivault
 
 WORKDIR /app
 

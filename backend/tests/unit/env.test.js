@@ -1,4 +1,4 @@
-process.env.NODE_ENV = "test";
+import "../setup.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

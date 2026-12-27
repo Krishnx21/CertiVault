@@ -118,16 +118,19 @@ spec:
         - name: frontend
           image: {{ include "certivault.frontendImage" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: BACKEND_UPSTREAM
+              value: {{ printf "%s-backend:%v" (include "certivault.fullname" .) .Values.service.backend.port | quote }}
           ports:
             - name: http
-              containerPort: {{ .Values.service.frontend.port }}
+              containerPort: 8080
               protocol: TCP
           resources:
             {{- toYaml .Values.resources.frontend | nindent 12 }}
           livenessProbe:
             httpGet:
               path: {{ .Values.probes.frontend.liveness.path }}
-              port: {{ .Values.service.frontend.port }}
+              port: 8080
             initialDelaySeconds: {{ .Values.probes.frontend.liveness.initialDelaySeconds }}
             periodSeconds: {{ .Values.probes.frontend.liveness.periodSeconds }}
             failureThreshold: {{ .Values.probes.frontend.liveness.failureThreshold }}
@@ -135,7 +138,7 @@ spec:
           readinessProbe:
             httpGet:
               path: {{ .Values.probes.frontend.readiness.path }}
-              port: {{ .Values.service.frontend.port }}
+              port: 8080
             initialDelaySeconds: {{ .Values.probes.frontend.readiness.initialDelaySeconds }}
             periodSeconds: {{ .Values.probes.frontend.readiness.periodSeconds }}
             failureThreshold: {{ .Values.probes.frontend.readiness.failureThreshold }}

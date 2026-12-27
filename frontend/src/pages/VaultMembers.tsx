@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from "react";
 import {
   UserPlus, Users, CheckCircle2, AlertCircle,
-  Trash2, RefreshCw, ChevronDown, Shield, Eye,
+  Trash2, RefreshCw, Eye,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { Sidebar } from "../components/Sidebar.js";
 import { Topbar } from "../components/Topbar.js";
 import { AddMemberModal } from "../components/AddMemberModal.js";
@@ -57,80 +58,23 @@ function Avatar({ name, email }: { name?: string; email: string }) {
   );
 }
 
-// ─── Role dropdown ────────────────────────────────────────────────────────────
-
-function RoleDropdown({
-  memberId, current, onChange,
-}: { memberId: string; current: "viewer" | "editor"; onChange: (id: string, role: "viewer" | "editor") => void }) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <div style={{ position: "relative" }}>
-      <button
-        className="button ghost"
-        style={{ padding: "0.25rem 0.625rem", fontSize: "0.8125rem", gap: "0.25rem", height: "auto" }}
-        onClick={() => setOpen((o) => !o)}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-      >
-        {current === "editor" ? <Shield size={13} aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />}
-        {current === "editor" ? "Editor" : "Viewer"}
-        <ChevronDown size={12} aria-hidden="true" />
-      </button>
-      {open && (
-        <div
-          role="listbox"
-          style={{
-            position: "absolute", top: "calc(100% + 4px)", right: 0, zIndex: 50,
-            background: "var(--bg-secondary)", border: "1px solid var(--border-color)",
-            borderRadius: "var(--radius-md)", boxShadow: "var(--shadow-lg)",
-            minWidth: 140, overflow: "hidden",
-          }}
-        >
-          {(["viewer", "editor"] as const).map((r) => (
-            <button
-              key={r}
-              role="option"
-              aria-selected={r === current}
-              style={{
-                display: "flex", alignItems: "center", gap: "0.5rem",
-                width: "100%", padding: "0.625rem 0.875rem", background: "none",
-                border: "none", cursor: "pointer", textAlign: "left",
-                fontSize: "0.875rem", color: "var(--text-primary)",
-                fontWeight: r === current ? 600 : 400,
-              }}
-              onClick={() => { onChange(memberId, r); setOpen(false); }}
-            >
-              {r === "editor" ? <Shield size={14} /> : <Eye size={14} />}
-              <div>
-                <div>{r === "editor" ? "Editor" : "Viewer"}</div>
-                <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                  {r === "editor" ? "Can view & upload" : "Can view only"}
-                </div>
-              </div>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function VaultMembers() {
   const [summary] = useState<Summary>({ total: 0, verified: 0, pending: 0, rejected: 0, archived: 0, favorites: 0, storageBytes: 0 });
   const [mobileNav, setMobileNav] = useState(false);
+  const [sharedCount, setSharedCount] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>("active");
   const [members, setMembers] = useState<VaultMemberList>({ active: [], pending: [], declined: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingMember, setEditingMember] = useState<VaultMember | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError("");
     try {
       const res = await api.listVaultMembers();
@@ -142,23 +86,22 @@ export default function VaultMembers() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const refreshShared = () => { void api.getSharedVaults().then(res => setSharedCount(res.data.length)).catch(() => setSharedCount(null)); };
+    void load();
+    refreshShared();
+    const refresh = () => { if (!document.hidden) { void load(true); refreshShared(); } };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    const timer = window.setInterval(refresh, 30000);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
+  }, [load]);
 
   useEffect(() => {
     if (!success) return;
     const t = setTimeout(() => setSuccess(""), 2500);
     return () => clearTimeout(t);
   }, [success]);
-
-  async function handleRoleChange(memberId: string, role: "viewer" | "editor") {
-    try {
-      await api.changeVaultMemberRole(memberId, role);
-      setSuccess("Role updated");
-      load();
-    } catch (e: any) {
-      setError(e.message || "Failed to update role");
-    }
-  }
 
   async function handleRemove(memberId: string) {
     try {
@@ -201,17 +144,20 @@ export default function VaultMembers() {
             <div>
               <p className="eyebrow">Vault</p>
               <h1>Vault Members</h1>
-              <p>Invite people to view or edit documents in your vault.</p>
+              <p>Manage people who have access to your vault. Vaults shared with you appear under Shared Vaults.</p>
             </div>
             <button className="button primary" onClick={() => setShowAddModal(true)}>
               <UserPlus size={16} aria-hidden="true" /> Add Member
             </button>
           </section>
 
+          {sharedCount !== null && sharedCount > 0 && (
+            <p className="membership-hint">{sharedCount} vault{sharedCount === 1 ? " is" : "s are"} shared with you. <Link to="/vault/shared">Open shared vaults</Link></p>
+          )}
           {/* Stats */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "1rem", marginBottom: "1.5rem" }}>
             {[
-              { label: "Active members",  value: members.active.length,   color: "var(--accent-green)", gradient: "var(--gradient-green)" },
+              { label: "Active members of your vault",  value: members.active.length,   color: "var(--accent-green)", gradient: "var(--gradient-green)" },
               { label: "Pending invites", value: members.pending.length,  color: "var(--accent-amber)", gradient: "var(--gradient-amber)" },
             ].map(({ label, value, gradient }) => (
               <div key={label} className="card" style={{ padding: "1.25rem 1.5rem", position: "relative", overflow: "hidden" }}>
@@ -263,7 +209,7 @@ export default function VaultMembers() {
               <Users size={48} aria-hidden="true" />
               <h3>No {activeTab} members</h3>
               <p>
-                {activeTab === "active" && "No one has access to your vault yet. Add a member to get started."}
+                {activeTab === "active" && "No active members in your vault yet. Accepted invitations appear here."}
                 {activeTab === "pending" && "No pending invites."}
                 {activeTab === "declined" && "No declined invites."}
               </p>
@@ -301,13 +247,10 @@ export default function VaultMembers() {
                       </div>
                     </div>
 
-                    {/* Role */}
-                    <div>
-                      {activeTab === "active" ? (
-                        <RoleDropdown memberId={m._id} current={m.role} onChange={handleRoleChange} />
-                      ) : (
-                        <span className={`badge ${m.role === "editor" ? "green" : "blue"}`}>{m.role}</span>
-                      )}
+                    {/* Access */}
+                    <div><span className="badge blue"><Eye size={13} /> Viewer</span>
+                      <p className="vault-scope-label">{m.documentScope === "selected"
+                        ? `${m.documentIds?.length ?? 0} selected` : "All documents"}</p>
                     </div>
 
                     {/* Date */}
@@ -319,6 +262,7 @@ export default function VaultMembers() {
 
                     {/* Secondary action */}
                     <div>
+                      {(activeTab === "active" || activeTab === "pending") && <button className="button ghost" onClick={() => setEditingMember(m)}>Edit access</button>}
                       {activeTab === "pending" && (
                         <button
                           className="button ghost"
@@ -363,6 +307,8 @@ export default function VaultMembers() {
         </div>
       </main>
 
+      {editingMember && <AddMemberModal member={editingMember} onClose={() => setEditingMember(null)}
+        onSuccess={() => { setEditingMember(null); setSuccess("Access updated"); void load(); }} />}
       {showAddModal && (
         <AddMemberModal
           onClose={() => setShowAddModal(false)}

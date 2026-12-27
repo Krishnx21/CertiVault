@@ -63,7 +63,7 @@ export default function Settings() {
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
 
-  const [theme, setTheme] = useState<"light" | "dark">("dark");
+  const [theme, setTheme] = useState<"light" | "dark">("light");
   const [language, setLanguage] = useState("en");
   const [timezone, setTimezone] = useState("UTC");
 

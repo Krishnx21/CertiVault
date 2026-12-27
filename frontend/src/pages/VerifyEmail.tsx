@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { Mail, CheckCircle2, AlertCircle, RefreshCw, ShieldCheck } from "lucide-react";
@@ -15,13 +15,18 @@ const VerifyEmail: React.FC = () => {
   const [resendEmail, setResendEmail] = useState("");
   const [showResendForm, setShowResendForm] = useState(false);
 
+  const attemptedToken = useRef<string | null>(null);
+
   useEffect(() => {
     const t = searchParams.get("token");
     if (!t) {
       setError("No verification token found in the link.");
     } else {
       setToken(t);
-      handleVerify(t);
+      if (attemptedToken.current !== t) {
+        attemptedToken.current = t;
+        void handleVerify(t);
+      }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

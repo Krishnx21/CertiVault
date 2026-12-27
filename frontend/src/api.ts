@@ -1,6 +1,6 @@
 import { Document, Summary, Activity, Notification, SharedDocument, SharedMember, AccessLog, DownloadStats, Permission, PublicShareInfo, ShareAccessResult } from "./types.js";
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL as string) || (import.meta.env.MODE === 'development' ? 'http://localhost:5000' : 'https://certivault-ixzb.onrender.com');
+import { API_BASE_URL } from "./config.js";
 
 const getAuthHeader = (): Record<string, string> => {
   const token = localStorage.getItem("accessToken");
@@ -183,11 +183,6 @@ export const api = {
       totalPages: number; 
     }>(`/api/documents/favorites?page=${page}&limit=${limit}`),
 
-  getDocumentDownloadUrl: async (id: string, filename?: string): Promise<{ url: string; filename: string }> => {
-    const response = await request<{ data: { url: string } }>(`/api/documents/${id}/download`);
-    return { url: response.data.url, filename: filename || `document-${id}` };
-  },
-
   downloadDocument: async (id: string, filename?: string): Promise<void> => {
     // Call the download endpoint directly with auth headers — the backend will either
     // stream the file (local storage) or return a JSON { data: { url } } (S3).
@@ -221,7 +216,7 @@ export const api = {
     // Local storage path — backend streamed the file bytes
     const disposition = response.headers.get("Content-Disposition") || "";
     const nameMatch = disposition.match(/filename="([^"]+)"/);
-    const resolvedFilename = filename || (nameMatch ? decodeURIComponent(nameMatch[1]) : `document-${id}`);
+    const resolvedFilename = filename || (nameMatch ? nameMatch[1] : `document-${id}`);
 
     const blob = await response.blob();
     const blobUrl = window.URL.createObjectURL(blob);
@@ -235,7 +230,7 @@ export const api = {
     window.URL.revokeObjectURL(blobUrl);
   },
 
-  viewDocument: async (id: string): Promise<{ url: string; mimeType: string }> => {
+  viewDocument: async (id: string, signal?: AbortSignal): Promise<{ url: string; mimeType: string }> => {
     // Inline, VIEW-ONLY fetch. The backend streams bytes with
     // `Content-Disposition: inline` (never attachment) and does not touch the
     // download count, so this works for viewers who cannot download. Returns an
@@ -246,9 +241,15 @@ export const api = {
     const response = await fetch(`${API_BASE_URL}/api/documents/${id}/view`, {
       credentials: "include",
       headers,
+      signal,
     });
 
     if (!response.ok) {
+      if (response.status === 429) {
+        const seconds = Number(response.headers.get("Retry-After"));
+        const wait = seconds > 0 ? ` in about ${Math.ceil(seconds / 60)} minute(s)` : " later";
+        throw new Error(`Preview temporarily rate limited. Please try again${wait}.`);
+      }
       const body = (await response.json().catch(() => ({}))) as { error?: { message?: string } };
       throw new Error(body.error?.message || "Failed to load document");
     }
@@ -397,10 +398,13 @@ export const api = {
   generateVerificationQR: (documentId: string): Promise<{ data: any }> =>
     request<{ data: any }>(`/api/verifications/documents/${documentId}/qr`, { method: "POST" }),
 
-  downloadVerificationQR: (documentId: string): Promise<Blob> =>
-    fetch(`${API_BASE_URL}/api/verifications/documents/${documentId}/qr/download`, {
+  downloadVerificationQR: async (documentId: string): Promise<Blob> => {
+    const response = await fetch(`${API_BASE_URL}/api/verifications/documents/${documentId}/qr/download`, {
       headers: getAuthHeader(),
-    }).then((response) => response.blob()),
+    });
+    if (!response.ok) throw new Error("Could not download the verification QR code");
+    return response.blob();
+  },
 
   // Shares
   createShare: (data: {
@@ -671,23 +675,17 @@ export const api = {
     request<{ success: boolean; message: string }>(`/api/settings/sessions/${sessionId}`, { method: "DELETE" }),
 
   // Notifications
-  getNotifications: (page?: number, limit?: number, unreadOnly?: boolean): Promise<{
-    notifications: Notification[];
-    total: number;
-    page: number;
-    limit: number;
-    totalPages: number;
-  }> =>
-    request<{
-      notifications: Notification[];
-      total: number;
-      page: number;
-      limit: number;
-      totalPages: number;
-    }>(`/api/notifications?page=${page || 1}&limit=${limit || 20}${unreadOnly ? '&unreadOnly=true' : ''}`),
+  getNotifications: async (page?: number, limit?: number, unreadOnly?: boolean) => {
+    const response = await request<{ data: {
+      notifications: Notification[]; total: number; page: number; limit: number; totalPages: number;
+    } }>(`/api/notifications?page=${page || 1}&limit=${limit || 20}${unreadOnly ? "&unreadOnly=true" : ""}`);
+    return response.data;
+  },
 
-  getUnreadCount: (): Promise<{ count: number }> =>
-    request<{ count: number }>("/api/notifications/unread-count"),
+  getUnreadCount: async (): Promise<{ count: number }> => {
+    const response = await request<{ data: { count: number } }>("/api/notifications/unread-count");
+    return response.data;
+  },
 
   markAsRead: (notificationId: string): Promise<{ success: boolean; notification: Notification; message: string }> =>
     request<{ success: boolean; notification: Notification; message: string }>(`/api/notifications/${notificationId}/read`, {
@@ -709,7 +707,7 @@ export const api = {
     request<{ success: boolean; deletedCount: number; message: string }>("/api/notifications", { method: "DELETE" }),
 
   // Search
-  globalSearch: (query: string, filters?: {
+  globalSearch: async (query: string, filters?: {
     category?: string;
     status?: string;
     verificationStatus?: string;
@@ -737,17 +735,20 @@ export const api = {
     if (page) params.append("page", String(page));
     if (limit) params.append("limit", String(limit));
 
-    return request<{
+    const response = await request<{ data: {
       documents: any[];
       total: number;
       page: number;
       limit: number;
       totalPages: number;
-    }>(`/api/search?${params.toString()}`);
+    } }>(`/api/search?${params.toString()}`);
+    return response.data;
   },
 
-  getSearchSuggestions: (query: string): Promise<string[]> =>
-    request<string[]>(`/api/search/suggestions?q=${encodeURIComponent(query)}`),
+  getSearchSuggestions: async (query: string): Promise<string[]> => {
+    const response = await request<{ data: string[] }>(`/api/search/suggestions?q=${encodeURIComponent(query)}`);
+    return Array.isArray(response.data) ? response.data : [];
+  },
 
   getRecentSearches: (): Promise<string[]> =>
     request<string[]>("/api/search/recent"),
@@ -755,7 +756,7 @@ export const api = {
   // ─── Vault Members ──────────────────────────────────────────────────────────
 
   // Owner: invite a member
-  inviteVaultMember: (data: { memberEmail: string; role: "viewer" | "editor" }): Promise<{ success: boolean; data: import("./types.js").VaultMember }> =>
+  inviteVaultMember: (data: { memberEmail: string; role: "viewer"; documentScope: "all" | "selected"; documentIds: string[] }): Promise<{ success: boolean; data: import("./types.js").VaultMember }> =>
     request<{ success: boolean; data: import("./types.js").VaultMember }>("/api/vault/members", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -765,6 +766,11 @@ export const api = {
   // Owner: list members grouped by status
   listVaultMembers: (): Promise<{ success: boolean; data: import("./types.js").VaultMemberList }> =>
     request<{ success: boolean; data: import("./types.js").VaultMemberList }>("/api/vault/members"),
+
+  updateVaultMemberAccess: (memberId: string, data: { documentScope: "all" | "selected"; documentIds: string[] }) =>
+    request<{ success: boolean; data: import("./types.js").VaultMember }>(`/api/vault/members/${memberId}/access`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
+    }),
 
   // Owner: change member role
   changeVaultMemberRole: (memberId: string, role: "viewer" | "editor"): Promise<{ success: boolean; data: import("./types.js").VaultMember }> =>

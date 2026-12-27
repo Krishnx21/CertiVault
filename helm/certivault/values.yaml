@@ -117,6 +117,7 @@ config:
   FRONTEND_ORIGIN: "https://certivault.example.com"
   FRONTEND_URL: "https://certivault.example.com"
   CLIENT_URL: "https://certivault.example.com"
+  GOOGLE_CALLBACK_URL: "https://certivault.example.com/api/auth/google/callback"
   AWS_REGION: "ap-south-1"
   AWS_S3_BUCKET: "certivault-documents"
   SMTP_HOST: "smtp.gmail.com"
@@ -134,23 +135,12 @@ config:
   BCRYPT_ROUNDS: "12"
   MAX_UPLOAD_BYTES: "52428800"
 
-# ── Sensitive values (base64-encoded, go into Secret) ─────────────────────
-# IMPORTANT: Override all of these in values.prod.yaml or via --set.
-# Never commit real secrets to git.
-secrets:
-  MONGODB_URI: "UkVQTEFDRV9NRQ=="
-  JWT_ACCESS_SECRET: "UkVQTEFDRV9NRQ=="
-  JWT_REFRESH_SECRET: "UkVQTEFDRV9NRQ=="
-  REDIS_URL: "UkVQTEFDRV9NRQ=="
-  REDIS_PASSWORD: "UkVQTEFDRV9NRQ=="
-  AWS_ACCESS_KEY_ID: "UkVQTEFDRV9NRQ=="
-  AWS_SECRET_ACCESS_KEY: "UkVQTEFDRV9NRQ=="
-  SMTP_USER: "UkVQTEFDRV9NRQ=="
-  SMTP_PASS: "UkVQTEFDRV9NRQ=="
-  GOOGLE_CLIENT_ID: "UkVQTEFDRV9NRQ=="
-  GOOGLE_CLIENT_SECRET: "UkVQTEFDRV9NRQ=="
-  BULL_BOARD_USERNAME: "YWRtaW4="
-  BULL_BOARD_PASSWORD: "UkVQTEFDRV9NRQ=="
+# Supply an existing Kubernetes Secret out of band. Set create only when
+# deliberately managing Secret data through Helm release values.
+secret:
+  create: false
+  existingName: certivault-secrets
+secrets: {}
 
 # ── Pod security ──────────────────────────────────────────────────────────
 podSecurityContext:

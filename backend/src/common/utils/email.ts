@@ -2,20 +2,8 @@
  * Email Service - Resend Integration
  */
 
-import { Resend } from "resend";
 import { getEnv } from "../../config/env.js";
-
-// Lazy singleton — only instantiated when a key is present.
-// Calling new Resend("") throws immediately, so we must not create
-// the client at module load time if the key is absent.
-let _resend: Resend | null = null;
-
-function getResendClient(): Resend | null {
-  const key = getEnv().RESEND_API_KEY;
-  if (!key) return null;
-  if (!_resend) _resend = new Resend(key);
-  return _resend;
-}
+import { deliverEmail, escapeHtml } from "./share-email.js";
 
 /**
  * Send email verification email
@@ -29,18 +17,7 @@ export const sendVerificationEmail = async (
   const verificationUrl = `${env.FRONTEND_ORIGIN}/verify-email?token=${verificationToken}`;
   
   try {
-    const resend = getResendClient();
-    if (!resend) {
-      console.log("Skipping email send (RESEND_API_KEY not configured):", {
-        to: email,
-        type: "verification",
-        url: verificationUrl,
-      });
-      return;
-    }
-
-    await resend.emails.send({
-      from: env.EMAIL_FROM || "CertiVault <noreply@certivault.com>",
+    await deliverEmail({
       to: email,
       subject: "Verify Your Email Address",
       html: `
@@ -103,7 +80,7 @@ export const sendVerificationEmail = async (
               </div>
               <div class="content">
                 <h2>Verify Your Email Address</h2>
-                <p>Hi ${name},</p>
+                <p>Hi ${escapeHtml(name)},</p>
                 <p>Thank you for signing up for CertiVault. Please verify your email address by clicking the button below:</p>
                 <p>
                   <a href="${verificationUrl}" class="button">Verify Email</a>
@@ -140,18 +117,7 @@ export const sendPasswordResetEmail = async (
   const resetUrl = `${env.FRONTEND_ORIGIN}/reset-password?token=${resetToken}`;
   
   try {
-    const resend = getResendClient();
-    if (!resend) {
-      console.log("Skipping email send (RESEND_API_KEY not configured):", {
-        to: email,
-        type: "password-reset",
-        url: resetUrl,
-      });
-      return;
-    }
-
-    await resend.emails.send({
-      from: env.EMAIL_FROM || "CertiVault <noreply@certivault.com>",
+    await deliverEmail({
       to: email,
       subject: "Reset Your Password",
       html: `
@@ -221,7 +187,7 @@ export const sendPasswordResetEmail = async (
               </div>
               <div class="content">
                 <h2>Reset Your Password</h2>
-                <p>Hi ${name},</p>
+                <p>Hi ${escapeHtml(name)},</p>
                 <p>We received a request to reset your password. Click the button below to create a new password:</p>
                 <p>
                   <a href="${resetUrl}" class="button">Reset Password</a>
@@ -256,17 +222,7 @@ export const sendWelcomeEmail = async (
   const env = getEnv();
   
   try {
-    const resend = getResendClient();
-    if (!resend) {
-      console.log("Skipping email send (RESEND_API_KEY not configured):", {
-        to: email,
-        type: "welcome",
-      });
-      return;
-    }
-
-    await resend.emails.send({
-      from: env.EMAIL_FROM || "CertiVault <noreply@certivault.com>",
+    await deliverEmail({
       to: email,
       subject: "Welcome to CertiVault",
       html: `
@@ -329,7 +285,7 @@ export const sendWelcomeEmail = async (
               </div>
               <div class="content">
                 <h2>Welcome to CertiVault! 🎉</h2>
-                <p>Hi ${name},</p>
+                <p>Hi ${escapeHtml(name)},</p>
                 <p>Welcome to CertiVault - your secure document management and verification platform.</p>
                 <p>You can now:</p>
                 <ul>

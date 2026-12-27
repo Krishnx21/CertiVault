@@ -1,8 +1,7 @@
 # =============================================================================
-# CertiVault — Terraform Apply (on push to main)
+# CertiVault — Terraform Apply (manual approval)
 # =============================================================================
-# Applies the Terraform plan ONLY after code lands on main AND the push
-# touched files under terraform/.
+# Applies a fresh Terraform plan only after a confirmed manual dispatch.
 # Last triggered: 2026-07-19 — force fresh run after re-run loop on stale SHA
 #
 # ── Required GitHub Repository Secrets ───────────────────────────────────────
@@ -52,11 +51,6 @@
 name: Terraform Apply
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "terraform/**"
-      - ".github/workflows/terraform-apply.yml"
   workflow_dispatch:
     inputs:
       confirm:
@@ -79,8 +73,7 @@ jobs:
 
     # Block manual dispatch unless user typed APPLY
     if: >
-      github.event_name == 'push' ||
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'APPLY')
+      github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'APPLY'
 
     defaults:
       run:
@@ -164,7 +157,7 @@ jobs:
         run: |
           echo "### Terraform Plan Summary" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
-          (grep -E '(Plan:|No changes|must be|will be)' plan.txt || true) >> $GITHUB_STEP_SUMMARY
+          (grep -E '^(Plan:|No changes\.)' plan.txt || true) >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
 
       # ── Apply ───────────────────────────────────────────────────────────────
@@ -179,22 +172,6 @@ jobs:
             -auto-approve \
             tfplan.bin \
             2>&1 | tee apply.txt
-
-      # ── Capture outputs ─────────────────────────────────────────────────────
-      - name: Terraform Output
-        id: output
-        if: steps.check-creds.outputs.skip != 'true' && steps.init.outcome == 'success' && steps.apply.outcome == 'success'
-        run: terraform output -no-color -json | tee outputs.json
-        continue-on-error: true
-
-      # ── Upload outputs as artifact ──────────────────────────────────────────
-      - name: Upload Terraform outputs
-        uses: actions/upload-artifact@v4
-        if: steps.check-creds.outputs.skip != 'true' && steps.output.outcome == 'success'
-        with:
-          name: terraform-outputs-${{ github.sha }}
-          path: terraform/outputs.json
-          retention-days: 30
 
       # ── Diagnose on failure ──────────────────────────────────────────────────
       - name: Show state on failure
@@ -227,10 +204,3 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Commit:** \`${{ github.sha }}\`" >> $GITHUB_STEP_SUMMARY
           echo "**Actor:** @${{ github.actor }}" >> $GITHUB_STEP_SUMMARY
-          if [ -f outputs.json ]; then
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "### Key Outputs" >> $GITHUB_STEP_SUMMARY
-            echo '```json' >> $GITHUB_STEP_SUMMARY
-            cat outputs.json >> $GITHUB_STEP_SUMMARY
-            echo '```' >> $GITHUB_STEP_SUMMARY
-          fi

@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from "express";
+import { LOCAL_STORAGE_DIR } from "./storage.service.js";
 import { ApiError } from "../../utils/ApiError.js";
 import {
   uploadDocument as uploadDocumentService,
@@ -17,7 +18,6 @@ import {
   getFavoriteDocuments,
   getDocumentForDownload,
   getDocumentForView,
-  getDocumentDownloadUrl,
   getDocumentSummary,
   getActivityTimeline,
   getNotifications,
@@ -27,10 +27,11 @@ import {
   updateDocumentSchema,
   searchDocumentsSchema,
   filterDocumentsSchema,
-  sortDocumentsSchema,
   getDocumentsSchema,
   verifyDocumentSchema,
   archiveDocumentSchema,
+  pageParam,
+  limitParam,
 } from "./document.validation.js";
 
 /**
@@ -54,25 +55,13 @@ export const uploadDocument = async (
       return next(new ApiError(401, "UNAUTHORIZED", "User not authenticated"));
     }
 
-    // Editor uploading to someone else's vault
     const vaultOwnerId = req.body.vaultOwnerId as string | undefined;
-    let effectiveOwnerId = userId;
-    let effectiveOwnerName = (req as any).user?.name || "Unknown";
-    let effectiveOwnerEmail = (req as any).user?.email || "";
-
     if (vaultOwnerId && vaultOwnerId !== userId) {
-      const { assertVaultAccess } = await import("../vault/vault.service.js");
-      const membership = await assertVaultAccess(vaultOwnerId, userId);
-      if (membership.role !== "editor") {
-        return next(new ApiError(403, "VIEWER_CANNOT_UPLOAD", "Viewers cannot upload documents"));
-      }
-      // Document owner becomes the vault owner
-      const { User } = await import("../users/user.model.js");
-      const owner = await User.findById(vaultOwnerId).select("name email");
-      effectiveOwnerId = vaultOwnerId;
-      effectiveOwnerName = owner?.name ?? "Unknown";
-      effectiveOwnerEmail = owner?.email ?? "";
+      return next(new ApiError(403, "VIEWER_CANNOT_UPLOAD", "Shared vault access is view-only"));
     }
+    const effectiveOwnerId = userId;
+    const effectiveOwnerName = req.user?.name || "Unknown";
+    const effectiveOwnerEmail = req.user?.email || "";
 
     const document = await uploadDocumentService({
       file: req.file.buffer,
@@ -110,58 +99,20 @@ export const listDocuments = async (
     }
 
     // ── Vault member path ────────────────────────────────────────────────────
-    const vaultOwnerId = req.query.vaultOwnerId as string | undefined;
-    if (vaultOwnerId && vaultOwnerId !== userId) {
-      // Dynamically import to avoid circular deps
+    const { vaultOwnerId, owner } = req.query;
+    const targetOwner = vaultOwnerId ?? (owner === "all" || owner === "me" ? undefined : owner);
+    if (targetOwner !== undefined && (typeof targetOwner !== "string" || !/^[a-f0-9]{24}$/i.test(targetOwner))) {
+      return next(new ApiError(400, "INVALID_VAULT_ID", "Invalid vault owner ID"));
+    }
+    let allowedDocumentIds: string[] | undefined;
+    if (targetOwner && targetOwner !== userId) {
       const { assertVaultAccess } = await import("../vault/vault.service.js");
-      await assertVaultAccess(vaultOwnerId, userId); // throws 403 if not active member
-
-      const queryToParse = { ...req.query };
-      if (queryToParse.status === "all") delete queryToParse.status;
-      delete queryToParse.vaultOwnerId;
-
-      const { page, limit, search, status, category, isFavorite, isArchived, sortBy, startDate, endDate } =
-        getDocumentsSchema.parse(queryToParse);
-
-      const result = await getDocuments({
-        page,
-        limit,
-        search,
-        status,
-        category,
-        isFavorite,
-        isArchived,
-        sortBy,
-        startDate,
-        endDate,
-        ownerId: vaultOwnerId, // fetch owner's documents
-      });
-
-      res.json(result);
-      return;
+      const grant = await assertVaultAccess(targetOwner, userId);
+      if (grant.documentScope === "selected") allowedDocumentIds = (grant.documentIds ?? []).map(String);
     }
 
-    // ── Normal owner path ────────────────────────────────────────────────────
-    const queryToParse = { ...req.query };
-    if (queryToParse.status === "all") delete queryToParse.status;
-
-    const { page, limit, search, status, category, isFavorite, isArchived, sortBy, startDate, endDate, owner } =
-      getDocumentsSchema.parse(queryToParse);
-
-    const result = await getDocuments({
-      page,
-      limit,
-      search,
-      status,
-      category,
-      isFavorite,
-      isArchived,
-      sortBy,
-      startDate,
-      endDate,
-      owner,
-      ownerId: userId,
-    });
+    const filters = getDocumentsSchema.parse(req.query);
+    const result = await getDocuments({ ...filters, ownerId: targetOwner ?? userId, allowedDocumentIds });
 
     res.json(result);
   } catch (error) {
@@ -435,7 +386,7 @@ export const getRecentDocumentsController = async (
       return next(new ApiError(401, "UNAUTHORIZED", "User not authenticated"));
     }
 
-    const limit = parseInt(req.query.limit as string) || 10;
+    const limit = limitParam.parse(req.query.limit ?? "10");
     const documents = await getRecentDocuments(userId, limit);
 
     res.json({ data: documents });
@@ -458,8 +409,8 @@ export const getFavoriteDocumentsController = async (
       return next(new ApiError(401, "UNAUTHORIZED", "User not authenticated"));
     }
 
-    const page = parseInt(req.query.page as string) || 1;
-    const limit = parseInt(req.query.limit as string) || 20;
+    const page = pageParam.parse(req.query.page);
+    const limit = limitParam.parse(req.query.limit);
 
     const result = await getFavoriteDocuments(userId, page, limit);
 
@@ -490,35 +441,21 @@ export const getDownloadUrl = async (
     );
 
     if (isLocal) {
-      // Stream the file directly from local storage so the frontend
-      // doesn't have to resolve a relative URL against the wrong origin
-      const path = await import("path");
-      const fs = await import("fs");
-      const { existsSync } = fs;
-
-      const LOCAL_STORAGE_DIR = path.join(process.cwd(), "uploads", "documents");
-      const filePath = path.join(LOCAL_STORAGE_DIR, localKey);
-
-      if (!existsSync(filePath)) {
-        return next(new ApiError(404, "FILE_NOT_FOUND", "File not found on disk"));
-      }
-
-      const filename = (document as any).fileName || path.basename(filePath);
-      const mimeType = (document as any).mimeType || "application/octet-stream";
-
-      res.setHeader("Content-Type", mimeType);
-      res.setHeader(
-        "Content-Disposition",
-        `attachment; filename="${encodeURIComponent(filename)}"`
-      );
-
-      const fileStream = fs.createReadStream(filePath);
-      fileStream.on("error", (err) => next(err));
-      fileStream.pipe(res);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.attachment(document.fileName || `document-${id}`);
+      res.type(document.mimeType || "application/octet-stream");
+      res.sendFile(localKey, { root: LOCAL_STORAGE_DIR }, (error) => {
+        if (error) {
+          next("status" in error && error.status === 404
+            ? new ApiError(404, "FILE_NOT_FOUND", "File not found")
+            : error);
+        }
+      });
       return;
     }
 
     // For S3 presigned URLs — return the URL for the frontend to redirect to
+    res.setHeader("Cache-Control", "private, no-store");
     res.json({ data: { url } });
   } catch (error) {
     next(error);
@@ -600,7 +537,7 @@ export const getActivityTimelineController = async (
       return next(new ApiError(401, "UNAUTHORIZED", "User not authenticated"));
     }
 
-    const limit = parseInt(req.query.limit as string) || 20;
+    const limit = limitParam.parse(req.query.limit);
     const activities = await getActivityTimeline(userId, limit);
 
     res.json({ data: activities });
@@ -623,7 +560,7 @@ export const getNotificationsController = async (
       return next(new ApiError(401, "UNAUTHORIZED", "User not authenticated"));
     }
 
-    const limit = parseInt(req.query.limit as string) || 10;
+    const limit = limitParam.parse(req.query.limit ?? "10");
     const notifications = await getNotifications(userId, limit);
 
     res.json({ data: notifications });

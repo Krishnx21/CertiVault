@@ -24,21 +24,37 @@ export function Topbar({ setMobileNav }: TopbarProps) {
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
   const [avatar, setAvatar] = useState(user?.avatar || "");
   const [theme, setTheme] = useState<"light" | "dark">(() => {
-    return (localStorage.getItem("theme") as "light" | "dark") || "dark";
+    return (localStorage.getItem("theme") as "light" | "dark") || "light";
   });
   const [unreadCount, setUnreadCount] = useState(0);
   const menuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    setAvatar(user?.avatar || "");
-    loadUnreadCount();
-  }, [user]);
+  useEffect(() => { setAvatar(user?.avatar || ""); }, [user]);
 
   useEffect(() => {
-    const id = window.setInterval(loadUnreadCount, 30_000);
-    return () => window.clearInterval(id);
-  }, []);
+    if (!user) { setUnreadCount(0); return; }
+    let active = true;
+    const refresh = async () => {
+      if (document.hidden) return;
+      try {
+        const { count } = await api.getUnreadCount();
+        if (active) setUnreadCount(count);
+      } catch { /* retry on the next refresh */ }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 15000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("notifications-changed", refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("notifications-changed", refresh);
+    };
+  }, [user?.id]);
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
@@ -64,13 +80,6 @@ export function Topbar({ setMobileNav }: TopbarProps) {
     document.addEventListener("keydown", handleKey);
     return () => document.removeEventListener("keydown", handleKey);
   }, []);
-
-  const loadUnreadCount = async () => {
-    try {
-      const r = await api.getUnreadCount();
-      setUnreadCount(r.count);
-    } catch { /* silent */ }
-  };
 
   const handleLogout = async () => {
     await logout();
@@ -155,7 +164,7 @@ export function Topbar({ setMobileNav }: TopbarProps) {
           onClick={() => setShowNotifications(!showNotifications)}
           aria-label={unreadCount > 0 ? `${unreadCount} unread notifications` : "Notifications"}
         >
-          <Bell size={19} />
+          <Bell size={19} className={unreadCount > 0 ? "bell-unread" : ""} />
           {unreadCount > 0 && (
             <span className="notification-badge-top" aria-hidden="true">
               {unreadCount > 9 ? "9+" : unreadCount}
@@ -174,7 +183,7 @@ export function Topbar({ setMobileNav }: TopbarProps) {
           >
             <div className="avatar avatar-sm avatar-circle">
               {avatar
-                ? <img src={avatar} alt={user?.name || "avatar"} />
+                ? <img src={avatar} alt="" onError={() => setAvatar("")} />
                 : getUserInitials()
               }
             </div>
@@ -192,7 +201,7 @@ export function Topbar({ setMobileNav }: TopbarProps) {
             <div className="profile-header">
               <div className="profile-avatar-container">
                 {avatar ? (
-                  <img src={avatar} alt="Avatar" className="profile-avatar" />
+                  <img src={avatar} alt="" className="profile-avatar" onError={() => setAvatar("")} />
                 ) : (
                   <div className="profile-avatar-initials">{getUserInitials()}</div>
                 )}
@@ -303,6 +312,7 @@ export function Topbar({ setMobileNav }: TopbarProps) {
       {/* Panels */}
       <NotificationCenter
         isOpen={showNotifications}
+        onChange={() => window.dispatchEvent(new Event("notifications-changed"))}
         onClose={() => setShowNotifications(false)}
       />
       <GlobalSearch

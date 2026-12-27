@@ -146,7 +146,7 @@ export const httpLogger = (req: unknown, res: unknown, next: () => void) => {
     
     logger.log({
       level: "http",
-      message: `${expressReq.method} ${expressReq.url}`,
+      message: `${expressReq.method} ${expressReq.url.split("?")[0]}`,
       requestId: expressReq.requestId,
       userId: expressReq.user?.userId,
       statusCode: expressRes.statusCode,

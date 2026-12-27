@@ -1,3 +1,4 @@
+import { AuthShowcase } from "../components/AuthShowcase.js";
 import React, { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
@@ -42,7 +43,9 @@ const Register: React.FC = () => {
     setIsLoading(true);
     try {
       await register(formData.email, formData.password, formData.name);
-      navigate("/dashboard");
+      const next = sessionStorage.getItem("afterLogin");
+      sessionStorage.removeItem("afterLogin");
+      navigate(next?.startsWith("/vault/shared?invite=") ? next : "/dashboard", { replace: true });
     } catch (err: any) {
       setError(err.message || "Registration failed. Please try again.");
     } finally {
@@ -51,7 +54,7 @@ const Register: React.FC = () => {
   };
 
   return (
-    <div className="auth-page">
+    <div className="auth-page auth-split"><AuthShowcase />
       <div className="auth-card">
         <div className="auth-brand">
           <div className="auth-brand-mark"><ShieldCheck size={26} /></div>

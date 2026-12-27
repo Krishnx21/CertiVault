@@ -3,9 +3,11 @@
  * Route definitions and validation schemas for auth endpoints
  */
 
-import { Router } from "express";
+import { randomBytes } from "node:crypto";
+import { Router, type RequestHandler, type CookieOptions } from "express";
 import { z } from "zod";
-import passport from "../../config/passport.js";
+import passport, { isGoogleOAuthEnabled } from "../../config/passport.js";
+import { setRefreshCookie } from "./auth.cookie.js";
 import {
   registerController,
   loginController,
@@ -23,6 +25,14 @@ import { protect } from "../../middleware/auth.js";
 import { generateTokenPair, hashRefreshToken, calculateTokenExpiration } from "../../utils/jwt.js";
 import { RefreshSession } from "./refreshSession.model.js";
 import { getEnv } from "../../config/env.js";
+
+const stateCookie = "certivaultGoogleState";
+const stateCookieOptions: CookieOptions = {
+  httpOnly: true,
+  secure: getEnv().GOOGLE_CALLBACK_URL?.startsWith("https://") ?? false,
+  sameSite: "lax",
+  path: "/api/auth/google",
+};
 
 const router = Router();
 
@@ -88,7 +98,7 @@ const resendVerificationSchema = z.object({
 // Validation middleware
 const validate = (schema: z.ZodSchema) => {
   return (req: any, res: any, next: any) => {
-    const result = schema.safeParse(req.body);
+    const result = schema.safeParse(req.body ?? {});
     
     if (!result.success) {
       const errors = result.error.issues.map((err: any) => ({
@@ -126,14 +136,34 @@ router.get("/me", protect, getCurrentUserController);
 router.post("/change-password", protect, validate(changePasswordSchema), changePasswordController);
 
 // Google OAuth routes
-router.get(
-  "/google",
-  passport.authenticate("google", { scope: ["profile", "email"] })
-);
+router.get("/providers", (_req, res) => {
+  res.json({ data: { google: isGoogleOAuthEnabled } });
+});
+router.use("/google", (_req, res, next) => {
+  if (isGoogleOAuthEnabled) return next();
+  res.status(503).json({ error: { code: "GOOGLE_OAUTH_DISABLED", message: "Google sign-in is unavailable" } });
+});
+router.use(passport.initialize());
+router.get("/google", (req, res, next) => {
+  const state = randomBytes(32).toString("hex");
+  res.cookie(stateCookie, state, { ...stateCookieOptions, maxAge: 10 * 60 * 1000 });
+  passport.authenticate("google", { scope: ["profile", "email"], session: false, state })(req, res, next);
+});
+
+const verifyGoogleState: RequestHandler = (req, res, next) => {
+  const expected = req.cookies[stateCookie];
+  res.clearCookie(stateCookie, stateCookieOptions);
+  if (!expected || expected !== req.query.state) {
+    res.redirect(`${getEnv().FRONTEND_ORIGIN}/login?error=oauth_failed`);
+    return;
+  }
+  next();
+};
 
 router.get(
   "/google/callback",
-  passport.authenticate("google", { session: false }),
+  verifyGoogleState,
+  passport.authenticate("google", { session: false, failureRedirect: `${getEnv().FRONTEND_ORIGIN}/login?error=oauth_failed` }),
   async (req: any, res: any) => {
     try {
       const user = req.user;
@@ -160,17 +190,10 @@ router.get(
         expiresAt: refreshExpires,
       });
 
-      // Set HTTP-only cookie for refresh token
-      res.cookie("refreshToken", tokens.refreshToken, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "strict",
-        maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-        path: "/",
-      });
+      setRefreshCookie(res, tokens.refreshToken);
 
       // Redirect to frontend with access token
-      const frontendUrl = `${getEnv().FRONTEND_ORIGIN}/auth/callback?token=${tokens.accessToken}&expiresIn=${tokens.expiresIn}`;
+      const frontendUrl = `${getEnv().FRONTEND_ORIGIN}/auth/callback#token=${tokens.accessToken}`;
       res.redirect(frontendUrl);
     } catch (error) {
       console.error("Google OAuth callback error:", error);

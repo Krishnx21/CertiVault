@@ -1,10 +1,7 @@
-import dns from "node:dns";
-dns.setServers(["8.8.8.8", "8.8.4.4"]);
 import { createApp } from "./app.js";
 import { getEnv } from "./config/env.js";
 import { connectDB, disconnectDB } from "./config/db.js";
 import { redis, disconnectRedis } from "./config/redis.js"; // UPDATED
-import { seedDatabase } from "./modules/documents/document.store.js";
 import { createShutdownHandler } from "./utils/gracefulShutdown.js";
 import http from "http";
 
@@ -35,12 +32,13 @@ const start = async () => {
           resolve(); // degrade gracefully instead of crashing
         };
         const cleanup = () => {
+          clearTimeout(timer);
           r.off("ready", onReady);
           r.off("error", onError);
         };
         r.once("ready", onReady);
         r.once("error", onError);
-        setTimeout(() => {
+        const timer = setTimeout(() => {
           cleanup();
           console.warn("Redis did not become ready within 10 s — continuing without cache");
           resolve();
@@ -48,34 +46,22 @@ const start = async () => {
       });
     }
 
-    // Seed database if necessary
-    await seedDatabase();
-
     // Start HTTP server
     server = app.listen(env.PORT, () => {
       console.log(`CertiVault API listening on port ${env.PORT}`);
     });
 
-    const shutdown = createShutdownHandler(server);
-
-    // UPDATED — graceful shutdown also closes Redis
-    const handleSignal = async (signal: string) => {
-      shutdown(signal);
-      try {
-        await disconnectDB();
-      } catch (err) {
-        console.error("Error during database disconnection:", err);
-      }
-      try {
-        await disconnectRedis();
-      } catch (err) {
-        console.error("Error during Redis disconnection:", err);
-      }
-      process.exit(process.exitCode || 0);
-    };
-
-    process.once("SIGINT", () => handleSignal("SIGINT"));
-    process.once("SIGTERM", () => handleSignal("SIGTERM"));
+    const shutdown = createShutdownHandler(server, {
+      afterClose: async () => {
+        try {
+          await disconnectDB();
+        } finally {
+          await disconnectRedis();
+        }
+      },
+    });
+    process.once("SIGINT", () => shutdown("SIGINT"));
+    process.once("SIGTERM", () => shutdown("SIGTERM"));
   } catch (error) {
     console.error("Failed to start the server:", error);
     process.exit(1);

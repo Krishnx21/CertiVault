@@ -1,4 +1,5 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
+import { lazy, Suspense } from "react";
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "./contexts/AuthContext.js";
 import Login from "./pages/Login.js";
 import Register from "./pages/Register.js";
@@ -7,7 +8,6 @@ import ResetPassword from "./pages/ResetPassword.js";
 import VerifyEmail from "./pages/VerifyEmail.js";
 import { VerificationPage } from "./pages/Verification.js";
 import { PublicVerifyPage } from "./pages/PublicVerify.js";
-import SharedDocumentView from "./pages/SharedDocumentView.js";
 import OAuthCallback from "./pages/OAuthCallback.js";
 import Dashboard from "./pages/Dashboard.js";
 import Documents from "./pages/Documents.js";
@@ -18,9 +18,12 @@ import VaultMembers from "./pages/VaultMembers.js";           // UPDATED
 import SharedVaultDocuments from "./pages/SharedVaultDocuments.js"; // UPDATED
 import Settings from "./pages/Settings.js";
 
+const SharedDocumentView = lazy(() => import("./pages/SharedDocumentView.js"));
+
 // Protected Route Component
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, isLoading } = useAuth();
+  const location = useLocation();
 
   if (isLoading) {
     return (
@@ -31,6 +34,8 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   }
 
   if (!isAuthenticated) {
+    const next = location.pathname + location.search;
+    if (next.startsWith("/vault/shared?invite=")) sessionStorage.setItem("afterLogin", next);
     return <Navigate to="/login" replace />;
   }
 
@@ -129,7 +134,11 @@ export default function App() {
             }
           />
           <Route path="/public/verify/:token" element={<PublicVerifyPage />} />
-          <Route path="/shared/:token" element={<SharedDocumentView />} />
+          <Route path="/shared/:token" element={
+              <Suspense fallback={<div className="spinner" role="status" aria-label="Loading shared document" />}>
+                <SharedDocumentView />
+              </Suspense>
+            } />
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
         </Routes>
       </AuthProvider>

@@ -14,8 +14,8 @@ import { getEnv } from "../../config/env.js";
 import { ApiError } from "../../utils/ApiError.js";
 import { createModuleLogger } from "../../common/utils/logger.js";
 import { DocumentModel } from "../documents/document.model.js";
-import { getObjectBuffer, StorageProvider } from "../documents/s3.service.js";
-import { queueDocumentShareLink } from "../../queues/index.js";
+import { getObjectBuffer, StorageProvider } from "../documents/storage.service.js";
+import { isShareEmailConfigured, sendShareEmail } from "../../common/utils/share-email.js";
 import { signShareViewToken, verifyShareViewToken } from "./share.token.js";
 import { SharedDocumentModel, ISharedDocument } from "./sharedDocument.model.js";
 import type { CreateShareInput } from "./share.validation.js";
@@ -97,7 +97,7 @@ export async function createShare(
     documentTitle: doc.title,
     documentFileName: doc.fileName || doc.metadata?.originalName || doc.title,
     storageKey: doc.storageKey,
-    storageProvider: (doc.storageProvider as "s3" | "local") || "local",
+    storageProvider: doc.storageProvider ?? (doc.storageUrl?.startsWith("https://") ? "s3" : "local"),
     mimeType: doc.mimeType,
     owner: new mongoose.Types.ObjectId(ownerId),
     ownerName: ownerName || doc.ownerName,
@@ -116,19 +116,18 @@ export async function createShare(
 
   // Optionally email the link to the recipient. The password is intentionally
   // NOT included — the owner shares it out-of-band (email worker enforces this).
+  let emailStatus: "not_requested" | "sending" | "unavailable" = "not_requested";
   if (input.recipientEmail) {
-    try {
-      await queueDocumentShareLink({
+    emailStatus = isShareEmailConfigured() ? "sending" : "unavailable";
+    if (emailStatus === "sending") {
+      void sendShareEmail({
         email: input.recipientEmail,
         ownerName: ownerName || doc.ownerName,
         documentTitle: doc.title,
         shareUrl,
         hasPassword: !!passwordHash,
         message: input.message,
-      });
-    } catch (err) {
-      // Never fail share creation just because the email couldn't be queued.
-      log.warn("Failed to queue share-link email", { error: (err as Error).message });
+      }).catch(() => log.error("Share email delivery failed", { shareId: share._id.toString() }));
     }
   }
 
@@ -140,7 +139,7 @@ export async function createShare(
     recipientEmail: input.recipientEmail ?? null,
   });
 
-  return serializeForOwner(share);
+  return { ...serializeForOwner(share), emailStatus };
 }
 
 export async function listUserShares(ownerId: string, page = 1, limit = 20) {
@@ -235,9 +234,24 @@ export async function accessShare(
     }
   }
 
-  share.currentAccessCount += 1;
-  share.lastAccessedAt = new Date();
-  await share.save();
+  const now = new Date();
+  const accessedShare = await SharedDocumentModel.findOneAndUpdate({
+    _id: share._id,
+    isActive: true,
+    $and: [
+      { $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }] },
+      { $or: [
+        { maxAccessCount: null },
+        { $expr: { $lt: ["$currentAccessCount", "$maxAccessCount"] } },
+      ] },
+    ],
+  }, {
+    $inc: { currentAccessCount: 1 },
+    $set: { lastAccessedAt: now },
+  }, { returnDocument: "after" });
+  if (!accessedShare) {
+    throw new ApiError(410, "SHARE_UNAVAILABLE", "This share link is no longer available");
+  }
 
   // Audit: who/when. We log the access, not the password.
   log.info("Share accessed", {
@@ -245,7 +259,7 @@ export async function accessShare(
     documentId: share.documentId.toString(),
     ip: ip ?? null,
     userAgent: userAgent ?? null,
-    accessCount: share.currentAccessCount,
+    accessCount: accessedShare.currentAccessCount,
   });
 
   const viewToken = signShareViewToken({

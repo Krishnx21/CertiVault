@@ -116,7 +116,7 @@ function validateRedisUrl(raw: string): string | null {
     return candidate;
   } catch {
     log.warn(
-      `Redis: REDIS_URL is not a valid URL ("${raw.slice(0, 80)}...") — ignoring and falling back to host/port config.`
+      "Redis: REDIS_URL is invalid; checking host configuration instead."
     );
     return null;
   }

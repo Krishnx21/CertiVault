@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   FolderOpen, Clock, CheckCircle2, AlertCircle, ArrowRight,
-  LogOut, Shield, Eye, Users,
+  LogOut, Eye, Users,
 } from "lucide-react";
 import { Sidebar } from "../components/Sidebar.js";
 import { Topbar } from "../components/Topbar.js";
@@ -37,8 +37,8 @@ function getInitials(name: string) {
 
 function PendingCard({ invite, onAccept, onDecline }: {
   invite: VaultMember;
-  onAccept: (token: string) => void;
-  onDecline: (token: string) => void;
+  onAccept: (token: string) => Promise<void>;
+  onDecline: (token: string) => Promise<void>;
 }) {
   const owner = getOwner(invite);
   const [acting, setActing] = useState<"accept" | "decline" | null>(null);
@@ -70,10 +70,7 @@ function PendingCard({ invite, onAccept, onDecline }: {
             {owner?.email}
           </p>
           <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
-            <span className={`badge ${invite.role === "editor" ? "green" : "blue"}`}>
-              {invite.role === "editor" ? <Shield size={11} /> : <Eye size={11} />}
-              {invite.role}
-            </span>
+            <span className="badge blue"><Eye size={11} /> Viewer</span>
             <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", display: "flex", alignItems: "center", gap: "0.25rem" }}>
               <Clock size={11} /> {expiryCountdown(invite.inviteExpiresAt)}
             </span>
@@ -85,7 +82,7 @@ function PendingCard({ invite, onAccept, onDecline }: {
             className="button ghost"
             style={{ fontSize: "0.8125rem", padding: "0.375rem 0.75rem", height: "auto" }}
             disabled={acting !== null}
-            onClick={() => { setActing("decline"); onDecline(invite.inviteToken); }}
+            onClick={async () => { setActing("decline"); try { await onDecline(invite.inviteToken); } finally { setActing(null); } }}
           >
             {acting === "decline" ? <span className="spinner" style={{ width: 14, height: 14 }} /> : "Decline"}
           </button>
@@ -93,7 +90,7 @@ function PendingCard({ invite, onAccept, onDecline }: {
             className="button primary"
             style={{ fontSize: "0.8125rem", padding: "0.375rem 0.75rem", height: "auto" }}
             disabled={acting !== null}
-            onClick={() => { setActing("accept"); onAccept(invite.inviteToken); }}
+            onClick={async () => { setActing("accept"); try { await onAccept(invite.inviteToken); } finally { setActing(null); } }}
           >
             {acting === "accept" ? <span className="spinner" style={{ width: 14, height: 14 }} /> : "Accept"}
           </button>
@@ -138,10 +135,8 @@ function VaultCard({ membership, onOpen, onLeave }: {
             {owner?.email}
           </p>
         </div>
-        <span className={`badge ${membership.role === "editor" ? "green" : "blue"}`}>
-          {membership.role === "editor" ? <Shield size={11} /> : <Eye size={11} />}
-          {membership.role}
-        </span>
+        <button className="badge blue vault-view-action" onClick={() => onOpen(membership)}
+          aria-label={`View ${owner?.name ?? "shared"} vault`}><Eye size={12} /> View</button>
       </div>
 
       <p style={{ fontSize: "0.8125rem", color: "var(--text-muted)", margin: 0 }}>

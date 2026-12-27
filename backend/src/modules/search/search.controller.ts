@@ -10,6 +10,7 @@ import {
   getRecentSearches,
   saveRecentSearch,
 } from "./search.service.js";
+import { pageParam, limitParam } from "../documents/document.validation.js";
 import { ApiError } from "../../utils/ApiError.js";
 
 /**
@@ -18,6 +19,7 @@ import { ApiError } from "../../utils/ApiError.js";
 export const globalSearchController = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.user?.userId;
+    if (!userId) return next(new ApiError(401, "UNAUTHORIZED", "User not authenticated"));
     const { q } = req.query;
     const { category, status, verificationStatus, isArchived, isFavorite, tags, includeShared } = req.query;
 
@@ -40,8 +42,8 @@ export const globalSearchController = async (req: Request, res: Response, next: 
       userId,
       filters,
       includeShared: includeShared === "true",
-      page: parseInt(req.query.page as string) || 1,
-      limit: parseInt(req.query.limit as string) || 20,
+      page: pageParam.parse(req.query.page),
+      limit: limitParam.parse(req.query.limit),
     });
 
     // Save recent search if user is authenticated

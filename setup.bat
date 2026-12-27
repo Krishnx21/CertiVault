@@ -7,7 +7,7 @@ echo.
 REM Check if Node.js is installed
 where node >nul 2>nul
 if %ERRORLEVEL% NEQ 0 (
-    echo ERROR: Node.js is not installed. Please install Node.js 20+ first.
+    echo ERROR: Node.js is not installed. Please install Node.js 24 LTS first.
     echo Download from: https://nodejs.org/
     exit /b 1
 )

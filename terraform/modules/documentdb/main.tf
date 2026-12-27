@@ -28,7 +28,7 @@ data "aws_region" "current" {}
 data "aws_caller_identity" "current" {}
 
 # =============================================================================
-# Random Password (stored in Secrets Manager, never in .tfstate plaintext)
+# Random password is also stored in Terraform state. Protect the state backend.
 # =============================================================================
 resource "random_password" "docdb_master" {
   length           = 32

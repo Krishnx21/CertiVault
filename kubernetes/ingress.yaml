@@ -24,7 +24,7 @@ metadata:
     cert-manager.io/cluster-issuer: "letsencrypt-prod"
 
     # ── Nginx tuning ──────────────────────────────────────────────────────
-    nginx.ingress.kubernetes.io/proxy-body-size: "15m"
+    nginx.ingress.kubernetes.io/proxy-body-size: "51m"
     nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "120"
     nginx.ingress.kubernetes.io/proxy-connect-timeout: "60"

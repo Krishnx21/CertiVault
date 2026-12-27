@@ -3,7 +3,8 @@
  * Manages authentication state and provides auth methods
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import { API_BASE_URL as API_URL } from "../config.js";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 
 interface User {
   id: string;
@@ -35,20 +36,48 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.MODE === 'development' ? 'http://localhost:5000' : 'https://certivault-ixzb.onrender.com');
+const ACCESS_TOKEN_KEY = "accessToken";
+class SessionExpiredError extends Error {}
+
+function refreshDelay(token: string): number {
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const expiry = JSON.parse(atob(payload)).exp;
+    if (typeof expiry === "number") {
+      const lifetime = expiry * 1000 - Date.now();
+      return Math.max(1000, lifetime - Math.min(60_000, Math.max(0, lifetime / 10)));
+    }
+  } catch {
+    // Let the authentication endpoint validate malformed tokens.
+  }
+  return 1000;
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [accessToken, setAccessToken] = useState<string | null>(
-    localStorage.getItem("accessToken")
+    localStorage.getItem(ACCESS_TOKEN_KEY)
   );
 
+  // Account changes in another tab must update the displayed identity before
+  // this tab makes requests with the new shared access token.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== ACCESS_TOKEN_KEY && event.key !== null) return;
+      const next = localStorage.getItem(ACCESS_TOKEN_KEY);
+      setUser(null);
+      setIsLoading(!!next);
+      setAccessToken(next);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
   const isAuthenticated = !!user;
 
   // Fetch current user
   const getCurrentUser = useCallback(async (): Promise<User> => {
-    const token = localStorage.getItem("accessToken");
+    const token = localStorage.getItem(ACCESS_TOKEN_KEY);
     if (!token) {
       throw new Error("No access token");
     }
@@ -60,7 +89,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     if (!response.ok) {
-      const error = await response.json();
+      if (response.status === 401) throw new SessionExpiredError("Session expired");
+      const error = await response.json().catch(() => ({}));
       throw new Error(error.error?.message || "Failed to fetch user");
     }
 
@@ -68,69 +98,80 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return data.data;
   }, []);
 
-  // Initialize auth state
-  useEffect(() => {
-    const initAuth = async () => {
-      try {
-        if (accessToken) {
-          const userData = await getCurrentUser();
-          setUser(userData);
-        }
-      } catch (error) {
-        console.error("Failed to initialize auth:", error);
-        localStorage.removeItem("accessToken");
-        setAccessToken(null);
-      } finally {
-        setIsLoading(false);
-      }
-    };
+  const refreshInProgress = useRef<Promise<void> | null>(null);
 
-    initAuth();
-  }, [accessToken, getCurrentUser]);
+  const refreshToken = useCallback((): Promise<void> => {
+    if (refreshInProgress.current) return refreshInProgress.current;
 
-  // Token refresh logic
-  const refreshToken = useCallback(async () => {
-    try {
+    const currentToken = localStorage.getItem(ACCESS_TOKEN_KEY);
+    const operation = async () => {
       const response = await fetch(`${API_URL}/api/auth/refresh`, {
         method: "POST",
         credentials: "include",
       });
-
+      // Another sign-in or sign-out may have happened during the request.
+      if (localStorage.getItem(ACCESS_TOKEN_KEY) !== currentToken) return;
       if (!response.ok) {
-        throw new Error("Failed to refresh token");
+        if (response.status === 401) {
+          localStorage.removeItem(ACCESS_TOKEN_KEY);
+          setAccessToken(null);
+          setUser(null);
+        }
+        throw new Error("Could not refresh session");
       }
-
       const data = await response.json();
-      const newAccessToken = data.data.accessToken;
-      
-      localStorage.setItem("accessToken", newAccessToken);
-      setAccessToken(newAccessToken);
+      if (localStorage.getItem(ACCESS_TOKEN_KEY) !== currentToken) return;
+      const newToken = data.data.accessToken;
+      localStorage.setItem(ACCESS_TOKEN_KEY, newToken);
+      setAccessToken(newToken);
+    };
 
-      // Fetch updated user data
-      const userData = await getCurrentUser();
-      setUser(userData);
-    } catch (error) {
-      console.error("Token refresh failed:", error);
-      localStorage.removeItem("accessToken");
-      setAccessToken(null);
-      setUser(null);
-      throw error;
-    }
-  }, [getCurrentUser]);
+    refreshInProgress.current = operation().finally(() => {
+      refreshInProgress.current = null;
+    });
+    return refreshInProgress.current;
+  }, []);
 
-  // Auto-refresh token before expiry
+  useEffect(() => {
+    let active = true;
+    const initAuth = async () => {
+      try {
+        if (!accessToken) return;
+        try {
+          const currentUser = await getCurrentUser();
+          if (active && localStorage.getItem(ACCESS_TOKEN_KEY) === accessToken) setUser(currentUser);
+        } catch (error) {
+          if (active && error instanceof SessionExpiredError) await refreshToken();
+        }
+      } catch (error) {
+        console.error("Could not restore session", error);
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    };
+    void initAuth();
+    return () => { active = false; };
+  }, [accessToken, getCurrentUser, refreshToken]);
+
   useEffect(() => {
     if (!accessToken) return;
 
-    const refreshInterval = setInterval(async () => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const renew = async () => {
       try {
         await refreshToken();
-      } catch (error) {
-        console.error("Auto token refresh failed:", error);
+      } catch {
+        if (active && localStorage.getItem(ACCESS_TOKEN_KEY) === accessToken) {
+          timer = setTimeout(renew, 30_000);
+        }
       }
-    }, 14 * 60 * 1000); // Refresh every 14 minutes
-
-    return () => clearInterval(refreshInterval);
+    };
+    timer = setTimeout(renew, refreshDelay(accessToken));
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [accessToken, refreshToken]);
 
   // Login
@@ -145,14 +186,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     if (!response.ok) {
-      const error = await response.json();
+      const error = await response.json().catch(() => ({}));
       throw new Error(error.error?.message || "Login failed");
     }
 
     const data = await response.json();
     const newAccessToken = data.data.accessToken;
     
-    localStorage.setItem("accessToken", newAccessToken);
+    localStorage.setItem(ACCESS_TOKEN_KEY, newAccessToken);
     setAccessToken(newAccessToken);
     setUser(data.data.user);
   }, []);
@@ -169,14 +210,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     if (!response.ok) {
-      const error = await response.json();
+      const error = await response.json().catch(() => ({}));
       throw new Error(error.error?.message || "Registration failed");
     }
 
     const data = await response.json();
     const newAccessToken = data.data.accessToken;
     
-    localStorage.setItem("accessToken", newAccessToken);
+    localStorage.setItem(ACCESS_TOKEN_KEY, newAccessToken);
     setAccessToken(newAccessToken);
     setUser(data.data.user);
   }, []);
@@ -191,7 +232,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (error) {
       console.error("Logout error:", error);
     } finally {
-      localStorage.removeItem("accessToken");
+      localStorage.removeItem(ACCESS_TOKEN_KEY);
       setAccessToken(null);
       setUser(null);
     }
@@ -208,7 +249,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     if (!response.ok) {
-      const error = await response.json();
+      const error = await response.json().catch(() => ({}));
       throw new Error(error.error?.message || "Failed to send reset email");
     }
   }, []);
@@ -224,7 +265,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     if (!response.ok) {
-      const error = await response.json();
+      const error = await response.json().catch(() => ({}));
       throw new Error(error.error?.message || "Failed to reset password");
     }
   }, []);
@@ -240,7 +281,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     if (!response.ok) {
-      const error = await response.json();
+      const error = await response.json().catch(() => ({}));
       throw new Error(error.error?.message || "Failed to verify email");
     }
 
@@ -253,7 +294,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Change password
   const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
-    const token = localStorage.getItem("accessToken");
+    const token = localStorage.getItem(ACCESS_TOKEN_KEY);
     if (!token) {
       throw new Error("Not authenticated");
     }
@@ -268,7 +309,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     if (!response.ok) {
-      const error = await response.json();
+      const error = await response.json().catch(() => ({}));
       throw new Error(error.error?.message || "Failed to change password");
     }
 
@@ -287,7 +328,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     if (!response.ok) {
-      const error = await response.json();
+      const error = await response.json().catch(() => ({}));
       throw new Error(error.error?.message || "Failed to resend verification email");
     }
   }, []);

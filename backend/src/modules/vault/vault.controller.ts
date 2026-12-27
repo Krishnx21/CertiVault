@@ -17,17 +17,20 @@ import {
   leaveVault,
   getVaultsSharedWithMe,
   resendInvite,
+  updateMemberAccess,
 } from "./vault.service.js";
 
 // ─── Zod schemas ──────────────────────────────────────────────────────────────
 
 const inviteSchema = z.object({
   memberEmail: z.string().email("Invalid email address"),
-  role: z.enum(["viewer", "editor"]),
+  role: z.literal("viewer").default("viewer"),
+  documentScope: z.enum(["all", "selected"]),
+  documentIds: z.array(z.string().regex(/^[a-f0-9]{24}$/i)).max(1000).default([]),
 });
 
 const changeRoleSchema = z.object({
-  role: z.enum(["viewer", "editor"]),
+  role: z.literal("viewer"),
 });
 
 // ─── Owner endpoints ──────────────────────────────────────────────────────────
@@ -48,9 +51,9 @@ export async function inviteMemberController(
 
     if (!userId) return next(new ApiError(401, "UNAUTHORIZED", "Not authenticated"));
 
-    const { memberEmail, role } = inviteSchema.parse(req.body);
+    const { memberEmail, role, documentScope, documentIds } = inviteSchema.parse(req.body);
 
-    const member = await inviteMember(userId, ownerName, ownerEmail, memberEmail, role);
+    const member = await inviteMember(userId, ownerName, ownerEmail, memberEmail, role, documentScope, documentIds);
 
     res.status(201).json({ success: true, data: member });
   } catch (err) {
@@ -263,4 +266,14 @@ export async function getSharedWithMeController(
   } catch (err) {
     next(err);
   }
+}
+
+export async function updateMemberAccessController(req: Request, res: Response, next: NextFunction) {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) return next(new ApiError(401, "UNAUTHORIZED", "Not authenticated"));
+    const { documentScope, documentIds } = inviteSchema.pick({ documentScope: true, documentIds: true }).parse(req.body);
+    const member = await updateMemberAccess(userId, String(req.params.memberId), documentScope, documentIds);
+    res.json({ success: true, data: member });
+  } catch (error) { next(error); }
 }

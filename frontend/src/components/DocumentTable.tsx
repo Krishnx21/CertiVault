@@ -52,7 +52,7 @@ const relativeDate = (date: string) => {
 };
 
 const getCategoryIcon = (category: string) => {
-  const ext = category.slice(0, 3).toUpperCase();
+  const ext = (category || "File").slice(0, 3).toUpperCase();
   return ext;
 };
 
@@ -90,8 +90,8 @@ export function DocumentTable({
     <section className="documents-panel">
       <div className="panel-head">
         <div>
-          <h2>Recent documents</h2>
-          <p>Manage and verify files in your workspace.</p>
+          <h2>Documents</h2>
+          <p>Browse and preview files in this workspace.</p>
         </div>
         <div className="panel-tools">
           <div className="table-search">
@@ -151,7 +151,7 @@ export function DocumentTable({
                     <div>
                       <strong>{doc.title}</strong>
                       <span>
-                        {formatBytes(doc.fileSize)} · {doc.metadata.extension.toUpperCase()} · {doc.checksum.slice(0, 8)}
+                        {formatBytes(doc.fileSize)} · {(doc.metadata?.extension || "File").toUpperCase()} · {(doc.checksum || "").slice(0, 8)}
                       </span>
                     </div>
                   </div>
@@ -168,7 +168,7 @@ export function DocumentTable({
                 <td>
                   <div className="owner">
                     <div className="avatar tiny">
-                      {doc.ownerName.split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2)}
+                      {(doc.ownerName || "Unknown").split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2)}
                     </div>
                     {doc.ownerName}
                   </div>
@@ -178,14 +178,14 @@ export function DocumentTable({
                   <div className="row-actions">
                     <button
                       onClick={() => setPreviewDocument(doc)}
-                      title="View details"
+                      title="View details" aria-label="View document details"
                     >
                       <Eye size={17} />
                     </button>
                     {canViewVerification && (
                       <button
                         onClick={() => onViewVerification(doc._id)}
-                        title="View verification"
+                        title="View verification" aria-label="View verification details"
                       >
                         <ShieldCheck size={17} />
                       </button>

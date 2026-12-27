@@ -1,5 +1,6 @@
 import { Router } from "express";
 import multer from "multer";
+import { MAX_FILE_SIZE } from "./document.validation.js";
 import { protect } from "../../middleware/auth.js";
 import {
   uploadDocument,
@@ -25,7 +26,7 @@ import {
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 50 * 1024 * 1024 }, // 50MB
+  limits: { fileSize: MAX_FILE_SIZE, fields: 8 }
 });
 
 export const documentRouter = Router();

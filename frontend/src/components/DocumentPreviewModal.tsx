@@ -3,8 +3,9 @@
  * Shows document details and preview
  */
 
-import { useState, useEffect } from "react";
-import { X, FileText, ShieldCheck, Download, Star, Eye } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { createPortal, flushSync } from "react-dom";
+import { X, FileText, ShieldCheck, Download, Star, Eye, Maximize2, Minimize2 } from "lucide-react";
 import { Document } from "../types.js";
 import { api } from "../api.js";
 
@@ -49,8 +50,43 @@ export function DocumentPreviewModal({
   const [previewMime, setPreviewMime] = useState("");
   const [previewLoading, setPreviewLoading] = useState(true);
   const [previewError, setPreviewError] = useState("");
+  const [previewAttempt, setPreviewAttempt] = useState(0);
+  const [expanded, setExpanded] = useState(false);
+  const fullscreenViewer = useRef<HTMLDivElement>(null);
+
+  const openFullscreen = () => {
+    flushSync(() => setExpanded(true));
+    const viewer = fullscreenViewer.current;
+    if (viewer?.requestFullscreen) {
+      void viewer.requestFullscreen().catch(() => { /* The full-window viewer remains available. */ });
+    }
+  };
+
+  const closeFullscreen = () => {
+    if (window.document.fullscreenElement === fullscreenViewer.current) {
+      void window.document.exitFullscreen().catch(() => {});
+    }
+    setExpanded(false);
+  };
 
   useEffect(() => {
+    if (!expanded) return;
+    const onFullscreenChange = () => {
+      if (!window.document.fullscreenElement) setExpanded(false);
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape" && !window.document.fullscreenElement) setExpanded(false);
+    };
+    window.document.addEventListener("fullscreenchange", onFullscreenChange);
+    window.document.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.document.removeEventListener("fullscreenchange", onFullscreenChange);
+      window.document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [expanded]);
+
+  useEffect(() => {
+    const controller = new AbortController();
     let revoked = false;
     let objectUrl = "";
     setPreviewLoading(true);
@@ -58,7 +94,7 @@ export function DocumentPreviewModal({
     setPreviewUrl("");
 
     api
-      .viewDocument(document._id)
+      .viewDocument(document._id, controller.signal)
       .then(({ url, mimeType }) => {
         if (revoked) {
           window.URL.revokeObjectURL(url);
@@ -77,9 +113,10 @@ export function DocumentPreviewModal({
 
     return () => {
       revoked = true;
+      controller.abort();
       if (objectUrl) window.URL.revokeObjectURL(objectUrl);
     };
-  }, [document._id]);
+  }, [document._id, previewAttempt]);
 
   const ext = (document.metadata?.extension || "").toLowerCase();
   const isImage =
@@ -138,6 +175,13 @@ export function DocumentPreviewModal({
         </div>
 
         <div className="document-preview-content">
+          {!previewLoading && !previewError && previewUrl && (isImage || isPdf) && (
+            <div className="preview-toolbar">
+              <button className="button ghost" type="button" onClick={openFullscreen}>
+                <Maximize2 size={16} /> Full screen
+              </button>
+            </div>
+          )}
           {/* Inline file preview */}
           <div className="doc-preview-frame">
             {previewLoading && (
@@ -150,6 +194,7 @@ export function DocumentPreviewModal({
               <div className="doc-preview-state">
                 <FileText size={30} />
                 <span>{previewError}</span>
+                <button className="button ghost" onClick={() => setPreviewAttempt(n => n + 1)}>Retry preview</button>
               </div>
             )}
             {!previewLoading && !previewError && previewUrl && isImage && (
@@ -183,7 +228,7 @@ export function DocumentPreviewModal({
               <label>Owner</label>
               <div className="owner">
                 <div className="avatar tiny">
-                  {document.ownerName.split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2)}
+                  {(document.ownerName || "Unknown").split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2)}
                 </div>
                 {document.ownerName}
               </div>
@@ -194,7 +239,7 @@ export function DocumentPreviewModal({
             </div>
             <div className="info-item">
               <label>File Type</label>
-              <span>{document.metadata.extension.toUpperCase()}</span>
+              <span>{(document.metadata?.extension || "File").toUpperCase()}</span>
             </div>
             <div className="info-item">
               <label>Created</label>
@@ -202,7 +247,7 @@ export function DocumentPreviewModal({
             </div>
             <div className="info-item">
               <label>Checksum</label>
-              <span className="checksum">{document.checksum.slice(0, 16)}...</span>
+              <span className="checksum">{(document.checksum || "").slice(0, 16)}...</span>
             </div>
             <div className="info-item">
               <label>Encrypted</label>
@@ -238,22 +283,22 @@ export function DocumentPreviewModal({
             <div className="metadata-grid">
               <div>
                 <span>Original Name</span>
-                <p>{document.metadata.originalName}</p>
+                <p>{document.metadata?.originalName || document.fileName}</p>
               </div>
               <div>
                 <span>Extension</span>
-                <p>{document.metadata.extension}</p>
+                <p>{document.metadata?.extension || "Unknown"}</p>
               </div>
-              {document.metadata.dimensions && (
+              {document.metadata?.dimensions && (
                 <div>
                   <span>Dimensions</span>
-                  <p>{document.metadata.dimensions.width} × {document.metadata.dimensions.height}</p>
+                  <p>{document.metadata?.dimensions.width} × {document.metadata?.dimensions.height}</p>
                 </div>
               )}
-              {document.metadata.pageCount && (
+              {document.metadata?.pageCount && (
                 <div>
                   <span>Pages</span>
-                  <p>{document.metadata.pageCount}</p>
+                  <p>{document.metadata?.pageCount}</p>
                 </div>
               )}
               {canDownload && (
@@ -309,6 +354,20 @@ export function DocumentPreviewModal({
           </button>
         </div>
       </div>
+      {expanded && createPortal(
+        <div className="fullscreen-document-viewer" ref={fullscreenViewer} role="dialog" aria-modal="true" aria-label="Full screen document preview" onMouseDown={event => event.stopPropagation()}>
+          <header>
+            <strong>{document.title}</strong>
+            <button className="button ghost" type="button" onClick={closeFullscreen} autoFocus>
+              <Minimize2 size={16} /> Exit full screen
+            </button>
+          </header>
+          <div className="fullscreen-document-media">
+            {isImage && <img src={previewUrl} alt={document.title} />}
+            {isPdf && <iframe title={document.title} src={canDownload ? previewUrl : `${previewUrl}#toolbar=0`} />}
+          </div>
+        </div>, window.document.body
+      )}
     </div>
   );
 }

@@ -18,6 +18,8 @@ export interface IVaultMember extends Document {
   /** Email address the invite was sent to */
   memberEmail: string;
   role: VaultRole;
+  documentScope: "all" | "selected";
+  documentIds: mongoose.Types.ObjectId[];
   status: VaultMemberStatus;
   /** crypto.randomBytes(32).toString('hex') */
   inviteToken: string;
@@ -55,6 +57,8 @@ const vaultMemberSchema = new Schema<IVaultMember>(
       enum: ["viewer", "editor"],
       required: [true, "Role is required"],
     },
+    documentScope: { type: String, enum: ["all", "selected"], default: "all" },
+    documentIds: [{ type: Schema.Types.ObjectId, ref: "Document" }],
     status: {
       type: String,
       enum: ["pending", "active", "revoked", "declined"],

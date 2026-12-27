@@ -55,11 +55,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
       - name: Validate issue templates with js-yaml
         shell: bash
         run: |
-          npm install -g js-yaml
+          npm install --prefix "$RUNNER_TEMP/yaml-check" js-yaml
+          export NODE_PATH="$RUNNER_TEMP/yaml-check/node_modules"
           for file in .github/ISSUE_TEMPLATE/*.yml .github/ISSUE_TEMPLATE/*.yaml; do
             if [ -f "$file" ]; then
               node -e "

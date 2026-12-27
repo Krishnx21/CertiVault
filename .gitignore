@@ -2,6 +2,10 @@
 start_to_end.txt
 interview.txt
 
+# Compiled backend tests
+backend/.test-dist/
+backend/uploads/
+
 # Dependencies and generated output
 node_modules/
 coverage/
