@@ -55,38 +55,15 @@ config:
   NODE_ENV: "production"
   FRONTEND_ORIGIN: "https://certivault.example.com"   # ← REPLACE
   FRONTEND_URL: "https://certivault.example.com"      # ← REPLACE
-  CLIENT_URL: "https://certivault.example.com"        # ← REPLACE
+  CLIENT_URL: "https://certivault.example.com"
+  GOOGLE_CALLBACK_URL: "https://certivault.example.com/api/auth/google/callback"        # ← REPLACE
   AWS_REGION: "ap-south-1"
   AWS_S3_BUCKET: "certivault-documents"               # ← REPLACE if different
   LOG_LEVEL: "warn"
   TRUST_PROXY: "true"
 
-# ── Secrets — ALL must be replaced before deploy ──────────────────────────
-# Generate with:  echo -n "your-value" | base64
-secrets:
-  # MongoDB Atlas connection string (with credentials)
-  MONGODB_URI: "REPLACE_ME_BASE64"
-
-  # JWT — use strong random strings, minimum 64 chars each
-  JWT_ACCESS_SECRET: "REPLACE_ME_BASE64"
-  JWT_REFRESH_SECRET: "REPLACE_ME_BASE64"
-
-  # Redis — full URL including password
-  REDIS_URL: "REPLACE_ME_BASE64"
-  REDIS_PASSWORD: "REPLACE_ME_BASE64"
-
-  # AWS IAM credentials (use IAM roles for EKS via IRSA in production)
-  AWS_ACCESS_KEY_ID: "REPLACE_ME_BASE64"
-  AWS_SECRET_ACCESS_KEY: "REPLACE_ME_BASE64"
-
-  # Gmail SMTP
-  SMTP_USER: "REPLACE_ME_BASE64"
-  SMTP_PASS: "REPLACE_ME_BASE64"
-
-  # Google OAuth
-  GOOGLE_CLIENT_ID: "REPLACE_ME_BASE64"
-  GOOGLE_CLIENT_SECRET: "REPLACE_ME_BASE64"
-
-  # Bull Board basic auth
-  BULL_BOARD_USERNAME: "REPLACE_ME_BASE64"
-  BULL_BOARD_PASSWORD: "REPLACE_ME_BASE64"
+# Create the existing Secret outside Helm and set secret.existingName if needed.
+# Keep credentials out of values files and Helm release history.
+secret:
+  create: false
+  existingName: certivault-secrets

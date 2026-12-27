@@ -29,9 +29,6 @@ spec:
         app.kubernetes.io/name: certivault
         app.kubernetes.io/component: backend
         app.kubernetes.io/part-of: certivault
-      annotations:
-        # Force pod restart when ConfigMap/Secret changes
-        checksum/config: "{{ include (print .Template.BasePath \"/configmap.yaml\") . | sha256sum }}"
     spec:
       # ── Security context ────────────────────────────────────────────────
       securityContext:

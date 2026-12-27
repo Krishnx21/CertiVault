@@ -22,9 +22,9 @@ export const getLiveness = (_req: Request, res: Response): void => {
 // UPDATED — async readiness check includes MongoDB + Redis status
 export const getReadiness = async (_req: Request, res: Response): Promise<void> => {
   const mongoState = mongoose.connection.readyState;
-  // 1 = connected, 2 = connecting
+  // Mongoose reports 1 once the connection is ready.
   const mongoStatus: "healthy" | "unhealthy" =
-    mongoState === 1 || mongoState === 2 ? "healthy" : "unhealthy";
+    mongoState === 1 ? "healthy" : "unhealthy";
 
   const redisStatus = await checkRedisHealth();
 

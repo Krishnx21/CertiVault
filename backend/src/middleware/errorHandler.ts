@@ -1,5 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { ApiError } from "../utils/ApiError.js";
+import { MulterError } from "multer";
+import { ZodError } from "zod";
 import { isDevelopment } from "../config/env.js";
 import { logger } from "../common/utils/logger.js";
 
@@ -7,13 +9,15 @@ export const errorHandler = (
   error: Error,
   req: Request,
   res: Response,
-  _next: NextFunction
+  next: NextFunction
 ): void => {
+  if (res.headersSent) return next(error);
+
   // Log the full error for debugging
   logger.error("Error occurred:", {
     error: error.message,
     stack: error.stack,
-    url: req.url,
+    url: req.path,
     method: req.method,
     requestId: req.id,
   });
@@ -25,6 +29,14 @@ export const errorHandler = (
   if (error instanceof ApiError) {
     statusCode = error.statusCode;
     code = error.code;
+    message = error.message;
+  } else if (error instanceof ZodError) {
+    statusCode = 400;
+    code = "VALIDATION_ERROR";
+    message = error.issues[0]?.message ?? "Invalid request data";
+  } else if (error instanceof MulterError) {
+    statusCode = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;
+    code = error.code === "LIMIT_FILE_SIZE" ? "FILE_TOO_LARGE" : "INVALID_UPLOAD";
     message = error.message;
   } else if (
     error instanceof SyntaxError &&

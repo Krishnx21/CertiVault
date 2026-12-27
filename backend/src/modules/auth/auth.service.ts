@@ -76,12 +76,9 @@ export const register = async (
   await user.save();
 
   // Send verification email
-  try {
-    await sendVerificationEmail(user.email, user.name, verificationToken);
-  } catch (error) {
-    console.error("Failed to send verification email:", error);
-    // Don't throw error - registration should succeed even if email fails
-  }
+  void sendVerificationEmail(user.email, user.name, verificationToken).catch(() => {
+    console.error("Verification email delivery failed");
+  });
 
   // Generate tokens
   const tokens = generateTokenPair({
@@ -234,9 +231,6 @@ export const refreshToken = async (
     throw new ApiError(401, "USER_INACTIVE", "User no longer exists or account is inactive");
   }
 
-  // Revoke old session (token rotation)
-  await session.revoke();
-
   // Generate new tokens
   const tokens = generateTokenPair({
     userId: user._id.toString(),
@@ -245,17 +239,23 @@ export const refreshToken = async (
     role: user.role,
   });
 
-  // Create new session
-  const newTokenHash = hashRefreshToken(tokens.refreshToken);
-  const refreshExpires = calculateTokenExpiration(getEnv().JWT_REFRESH_EXPIRES_IN);
-
-  await RefreshSession.create({
-    userId: user._id,
-    tokenHash: newTokenHash,
-    userAgent,
-    ipAddress,
-    expiresAt: refreshExpires,
+  // Replace the old hash atomically so one refresh succeeds per token.
+  const result = await RefreshSession.updateOne({
+    _id: session._id,
+    tokenHash,
+    revokedAt: null,
+    expiresAt: { $gt: new Date() },
+  }, {
+    $set: {
+      tokenHash: hashRefreshToken(tokens.refreshToken),
+      userAgent,
+      ipAddress,
+      expiresAt: calculateTokenExpiration(getEnv().JWT_REFRESH_EXPIRES_IN),
+    },
   });
+  if (result.matchedCount === 0) {
+    throw new ApiError(401, "INVALID_REFRESH_TOKEN", "Invalid refresh token");
+  }
 
   return tokens;
 };
@@ -324,12 +324,9 @@ export const forgotPassword = async (email: string): Promise<void> => {
   await user.save();
 
   // Send password reset email
-  try {
-    await sendPasswordResetEmail(user.email, user.name, resetToken);
-  } catch (error) {
-    console.error("Failed to send password reset email:", error);
-    // Don't throw error - security best practice
-  }
+  void sendPasswordResetEmail(user.email, user.name, resetToken).catch(() => {
+    console.error("Password reset email delivery failed");
+  });
 };
 
 /**
@@ -393,11 +390,9 @@ export const verifyEmail = async (token: string): Promise<void> => {
   await user.save();
 
   // Send welcome email
-  try {
-    await sendWelcomeEmail(user.email, user.name);
-  } catch (error) {
-    console.error("Failed to send welcome email:", error);
-  }
+  void sendWelcomeEmail(user.email, user.name).catch(() => {
+    console.error("Welcome email delivery failed");
+  });
 };
 
 /**

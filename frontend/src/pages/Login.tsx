@@ -1,14 +1,17 @@
-import React, { useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { AuthShowcase } from "../components/AuthShowcase.js";
+import React, { useEffect, useState } from "react";
+import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { LogIn, Mail, Lock, AlertCircle, ShieldCheck } from "lucide-react";
+import { API_BASE_URL } from "../config.js";
 import Input from "../components/Input.js";
 
 const Login: React.FC = () => {
   const navigate = useNavigate();
   const { login } = useAuth();
   const [formData, setFormData] = useState({ email: "", password: "" });
-  const [error, setError] = useState("");
+  const [searchParams] = useSearchParams();
+  const [error, setError] = useState(searchParams.has("error") ? "Google sign-in could not be completed. Please try again." : "");
   const [isLoading, setIsLoading] = useState(false);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -22,7 +25,9 @@ const Login: React.FC = () => {
     setIsLoading(true);
     try {
       await login(formData.email, formData.password);
-      navigate("/dashboard");
+      const next = sessionStorage.getItem("afterLogin");
+      sessionStorage.removeItem("afterLogin");
+      navigate(next?.startsWith("/vault/shared?invite=") ? next : "/dashboard", { replace: true });
     } catch (err: any) {
       setError(err.message || "Login failed. Please try again.");
     } finally {
@@ -30,13 +35,23 @@ const Login: React.FC = () => {
     }
   };
 
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${API_BASE_URL}/api/auth/providers`, { signal: controller.signal })
+      .then(async (response) => {
+        if (response.ok) setGoogleEnabled((await response.json()).data.google === true);
+      })
+      .catch(() => { /* Password sign-in remains available. */ });
+    return () => controller.abort();
+  }, []);
+
   const handleGoogleLogin = () => {
-    const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.MODE === 'development' ? 'http://localhost:5000' : 'https://certivault-ixzb.onrender.com');
-    window.location.href = `${API_URL}/api/auth/google`;
+    window.location.href = `${API_BASE_URL}/api/auth/google`;
   };
 
   return (
-    <div className="auth-page">
+    <div className="auth-page auth-split"><AuthShowcase />
       <div className="auth-card">
         {/* Brand */}
         <div className="auth-brand">
@@ -92,18 +107,7 @@ const Login: React.FC = () => {
             placeholder="••••••••"
           />
 
-          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <input
-              id="remember"
-              type="checkbox"
-              style={{ width: "16px", height: "16px", accentColor: "var(--accent-blue)", cursor: "pointer" }}
-            />
-            <label htmlFor="remember" style={{ fontSize: "0.875rem", color: "var(--text-secondary)", cursor: "pointer" }}>
-              Remember me
-            </label>
-          </div>
-
-          <button
+<button
             type="submit"
             disabled={isLoading}
             className="button primary"
@@ -123,7 +127,7 @@ const Login: React.FC = () => {
           </button>
         </form>
 
-        {/* Divider */}
+        {googleEnabled && <>
         <div className="auth-divider">Or continue with</div>
 
         {/* Google */}
@@ -141,6 +145,7 @@ const Login: React.FC = () => {
           </svg>
           Sign in with Google
         </button>
+        </>}
 
         {/* Footer link */}
         <p style={{ textAlign: "center", fontSize: "0.875rem", color: "var(--text-secondary)", marginTop: "1.5rem" }}>

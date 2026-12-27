@@ -4,33 +4,10 @@
  */
 
 import { z } from "zod";
+import { env } from "../../config/env.js";
 
-// Allowed MIME types
-const ALLOWED_MIME_TYPES = [
-  "application/pdf",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "image/png",
-  "image/jpeg",
-  "image/jpg",
-  "application/zip",
-  "application/x-zip-compressed",
-] as const;
-
-// Categories
-const CATEGORIES = ["all", "certificate", "contract", "identity", "invoice", "report", "other"] as const;
-
-// Categories for create/update (exclude "all")
-const CATEGORIES_STRICT = ["certificate", "contract", "identity", "invoice", "report", "other"] as const;
-
-// Status values
-const STATUS_VALUES = ["all", "pending", "verified", "rejected"] as const;
-
-// Verification status values
-const VERIFICATION_STATUS_VALUES = ["not_verified", "verified", "failed"] as const;
-
-// Sort options
-const SORT_OPTIONS = ["newest", "oldest", "title_asc", "title_desc", "size_asc", "size_desc", "status"] as const;
+export const pageParam = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(100000)).default("1");
+export const limitParam = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(100)).default("20");
 
 // Upload document schema
 export const uploadDocumentSchema = z.object({
@@ -58,8 +35,8 @@ export const updateDocumentSchema = z.object({
 // Search documents schema
 export const searchDocumentsSchema = z.object({
   query: z.string().min(1, "Search query is required").max(100, "Search query too long"),
-  page: z.string().optional().transform((val) => (val ? parseInt(val) : 1)),
-  limit: z.string().optional().transform((val) => (val ? parseInt(val) : 20)),
+  page: pageParam,
+  limit: limitParam,
 });
 
 // Filter documents schema
@@ -72,21 +49,14 @@ export const filterDocumentsSchema = z.object({
   endDate: z.string().optional(),
   isFavorite: z.string().optional().transform((val) => val === undefined ? undefined : val === "true"),
   isArchived: z.string().optional().transform((val) => val === undefined ? undefined : val === "true"),
-  page: z.string().optional().transform((val) => (val ? parseInt(val) : 1)),
-  limit: z.string().optional().transform((val) => (val ? parseInt(val) : 20)),
-});
-
-// Sort documents schema
-export const sortDocumentsSchema = z.object({
-  sortBy: z.enum(["newest", "oldest", "title_asc", "title_desc", "size_asc", "size_desc", "status"]),
-  page: z.string().optional().transform((val) => (val ? parseInt(val) : 1)),
-  limit: z.string().optional().transform((val) => (val ? parseInt(val) : 20)),
+  page: pageParam,
+  limit: limitParam,
 });
 
 // Get documents schema (with pagination)
 export const getDocumentsSchema = z.object({
-  page: z.string().optional().transform((val) => (val ? parseInt(val) : 1)),
-  limit: z.string().optional().transform((val) => (val ? parseInt(val) : 20)),
+  page: pageParam,
+  limit: limitParam,
   search: z.string().optional(),
   status: z.enum(["all", "pending", "verified", "rejected"]).optional(),
   category: z.enum(["all", "certificate", "contract", "identity", "invoice", "report", "other"]).optional(),
@@ -109,13 +79,8 @@ export const archiveDocumentSchema = z.object({
   reason: z.string().max(500, "Reason cannot exceed 500 characters").optional(),
 });
 
-// MIME type validation
-export const validateMimeType = (mimeType: string): boolean => {
-  return ALLOWED_MIME_TYPES.includes(mimeType as any);
-};
 
-// File size validation (max 50MB)
-export const MAX_FILE_SIZE = 50 * 1024 * 1024;
+export const MAX_FILE_SIZE = env.MAX_UPLOAD_BYTES;
 export const validateFileSize = (size: number): boolean => {
   return size > 0 && size <= MAX_FILE_SIZE;
 };

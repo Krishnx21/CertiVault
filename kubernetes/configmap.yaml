@@ -19,6 +19,7 @@ data:
   FRONTEND_ORIGIN: "https://certivault.example.com"
   FRONTEND_URL: "https://certivault.example.com"
   CLIENT_URL: "https://certivault.example.com"
+  GOOGLE_CALLBACK_URL: "https://certivault.example.com/api/auth/google/callback"
 
   # ── MongoDB ───────────────────────────────────────────────────────────────
   # When using MongoDB Atlas, override MONGO_URI in secret.yaml instead.

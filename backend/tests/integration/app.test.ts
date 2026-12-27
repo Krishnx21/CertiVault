@@ -1,9 +1,8 @@
-process.env.NODE_ENV = "test";
+import "../setup.js";
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createApp } from "../../src/app.js";
-import { getEnv } from "../../src/config/env.js";
 import http from "http";
 
 let baseUrl: string;
@@ -42,16 +41,17 @@ test("GET /health/live reports process liveness", async () => {
   assert.match(response.headers.get("x-response-time") || "", /^\d+(\.\d+)?ms$/);
 });
 
-test("GET /health/ready reports readiness", async () => {
+test("GET /health/ready reports degraded status while MongoDB is disconnected", async () => {
   const response = await fetch(`${baseUrl}/health/ready`, {
     headers: { "X-Request-Id": "test-request-id" },
   });
 
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 503);
   assert.equal(response.headers.get("x-request-id"), "test-request-id");
-  assert.match(response.headers.get("x-response-time"), /^\d+(\.\d+)?ms$/);
+  assert.match(response.headers.get("x-response-time") ?? "", /^\d+(\.\d+)?ms$/);
   const body = await response.json();
-  assert.equal(body.status, "ready");
+  assert.equal(body.status, "degraded");
+  assert.equal(body.checks.mongo, "unhealthy");
   assert.equal(typeof body.version, "string");
   assert.ok(body.version.length > 0);
 });
@@ -64,7 +64,7 @@ test("unknown routes return a normalized error", async () => {
   assert.equal(body.error.code, "ROUTE_NOT_FOUND");
   assert.equal(body.error.message, "Route GET /missing was not found");
   assert.equal(body.requestId, response.headers.get("x-request-id"));
-  assert.match(response.headers.get("x-response-time"), /^\d+(\.\d+)?ms$/);
+  assert.match(response.headers.get("x-response-time") ?? "", /^\d+(\.\d+)?ms$/);
 });
 
 test("GET /api returns root API info", async () => {
@@ -75,7 +75,7 @@ test("GET /api returns root API info", async () => {
   assert.equal(body.service, "CertiVault API");
   assert.equal(body.status, "running");
   assert.equal(body.links.liveness, "/health/live");
-  assert.match(response.headers.get("x-request-id"), /^[0-9a-f-]{36}$/);
+  assert.match(response.headers.get("x-request-id") ?? "", /^[0-9a-f-]{36}$/);
 });
 
 test("Request-ID: preserves client-provided X-Request-Id header", async () => {
@@ -93,7 +93,7 @@ test("Request-ID: generates a valid UUID X-Request-Id when missing", async () =>
 
   assert.equal(response.status, 200);
   const requestId = response.headers.get("x-request-id");
-  assert.match(requestId, /^[0-9a-f-]{36}$/);
+  assert.match(requestId ?? "", /^[0-9a-f-]{36}$/);
 });
 
 test("Request-ID: echoes client-provided request ID in error response body", async () => {
@@ -124,4 +124,21 @@ test("returns HTTP 400 with normalized error when JSON is malformed", async () =
   assert.equal(body.error.message, "Malformed JSON payload");
   assert.equal(body.requestId, "json-error-id");
   assert.equal(body.error.stack, undefined);
+});
+
+test("Google sign-in is optional", async () => {
+  const response = await fetch(`${baseUrl}/api/auth/google`);
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error.code, "GOOGLE_OAUTH_DISABLED");
+});
+
+test("cookie refresh accepts an empty request and reports a missing session", async () => {
+  const response = await fetch(`${baseUrl}/api/auth/refresh`, { method: "POST" });
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error.code, "NO_REFRESH_TOKEN");
+});
+
+test("document downloads require authentication", async () => {
+  const response = await fetch(`${baseUrl}/api/documents/example/download`);
+  assert.equal(response.status, 401);
 });

@@ -8,7 +8,6 @@ import { DocumentModel } from "../documents/document.model.js";
 import { generateVerificationToken, generateQRCode, generateQRCodeBuffer } from "./qr.service.js";
 import { createAuditLog, getAuditLogs } from "./audit.service.js";
 import { ApiError } from "../../utils/ApiError.js";
-import crypto from "crypto";
 import mongoose from "mongoose";
 
 interface VerifyDocumentInput {
@@ -52,13 +51,6 @@ interface RevokeVerificationInput {
   ipAddress?: string;
   userAgent?: string;
 }
-
-/**
- * Generate SHA-256 hash for file buffer
- */
-export const generateFileHash = (buffer: Buffer): string => {
-  return crypto.createHash("sha256").update(buffer).digest("hex");
-};
 
 /**
  * Verify document

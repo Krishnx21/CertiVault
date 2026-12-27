@@ -1,10 +1,10 @@
+import { SharedVerificationModal } from "../components/SharedVerificationModal.js";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { ArrowLeft, Shield, Eye, AlertCircle, Upload } from "lucide-react";
+import { ArrowLeft, Eye, AlertCircle } from "lucide-react";
 import { Sidebar } from "../components/Sidebar.js";
 import { Topbar } from "../components/Topbar.js";
 import { DocumentTable } from "../components/DocumentTable.js";
-import { UploadModal } from "../components/UploadModal.js";
 import { api } from "../api.js";
 import type { Document, VaultMember, VaultMemberUser, Summary } from "../types.js";
 
@@ -33,7 +33,7 @@ export default function SharedVaultDocuments() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
   const [sortBy, setSortBy] = useState("newest");
-  const [showUpload, setShowUpload] = useState(false);
+  const [verificationDocument, setVerificationDocument] = useState<Document | null>(null);
 
   // ── resolve membership ──────────────────────────────────────────────────────
   const loadMembership = useCallback(async () => {
@@ -87,10 +87,7 @@ export default function SharedVaultDocuments() {
 
   const ownerInfo = membership ? getOwner(membership) : null;
   const ownerName = ownerInfo?.name ?? "Vault Owner";
-  const role = membership?.role ?? "viewer";
-  const isEditor = role === "editor";
-
-  // no-ops: vault members cannot delete documents; viewers cannot archive
+  // Shared vault members have view-only access.
   const noOp = () => { /* intentionally empty */ };
 
   return (
@@ -121,29 +118,12 @@ export default function SharedVaultDocuments() {
               <p className="eyebrow">Shared Vault</p>
               <h1 style={{ display: "flex", alignItems: "center", gap: "0.625rem", flexWrap: "wrap" }}>
                 {ownerName}&apos;s Vault
-                <span
-                  className={`badge ${isEditor ? "green" : "blue"}`}
-                  style={{ fontSize: "0.75rem" }}
-                >
-                  {isEditor
-                    ? <Shield size={11} aria-hidden="true" />
-                    : <Eye size={11} aria-hidden="true" />}
-                  Viewing as {isEditor ? "Editor" : "Viewer"}
-                </span>
+                <span className="badge blue"><Eye size={11} /> Viewing as Viewer</span>
               </h1>
               <p style={{ color: "var(--text-muted)", fontSize: "0.9375rem" }}>
-                {total} document{total !== 1 ? "s" : ""}
-                {isEditor
-                  ? " · You can view, download and upload documents"
-                  : " · View only"}
+                {total} document{total !== 1 ? "s" : ""} · View only
               </p>
             </div>
-
-            {isEditor && (
-              <button className="button primary" onClick={() => setShowUpload(true)}>
-                <Upload size={16} aria-hidden="true" /> Upload
-              </button>
-            )}
           </section>
 
           {/* ── Error ── */}
@@ -158,10 +138,7 @@ export default function SharedVaultDocuments() {
           )}
 
           {/* ── Document table ── */}
-          {/* Vault members never mutate the owner's documents, so verify /
-              favorite / archive / delete are disabled for everyone here. The
-              only role difference is download: editors may download, viewers
-              are strictly view-only (they can still open the inline preview). */}
+          {/* Shared documents can be opened in the inline preview. */}
           <DocumentTable
             documents={documents}
             search={search}
@@ -179,27 +156,20 @@ export default function SharedVaultDocuments() {
             onPageChange={setPage}
             sortBy={sortBy}
             setSortBy={setSortBy}
-            onViewVerification={(id) => navigate(`/verification/${id}`)}
+            onViewVerification={(id) => setVerificationDocument(documents.find(doc => doc._id === id) ?? null)}
             capabilities={{
               canFavorite: false,
               canVerify: false,
               canArchive: false,
               canDelete: false,
               canViewVerification: true,
-              canDownload: isEditor,
+              canDownload: false,
             }}
           />
         </div>
       </main>
 
-      {/* ── Upload modal (editors only) ── */}
-      {showUpload && isEditor && ownerId && (
-        <UploadModal
-          onClose={() => setShowUpload(false)}
-          onUploaded={() => { setShowUpload(false); loadDocuments(); }}
-          vaultOwnerId={ownerId}
-        />
-      )}
+      {verificationDocument && <SharedVerificationModal document={verificationDocument} onClose={() => setVerificationDocument(null)} />}
     </div>
   );
 }

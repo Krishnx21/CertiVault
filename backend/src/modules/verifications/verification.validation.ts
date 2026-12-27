@@ -8,17 +8,11 @@ import { z } from "zod";
 // Verification status values
 const VERIFICATION_STATUS_VALUES = ["all", "verified", "pending", "rejected", "expired", "tampered", "revoked"] as const;
 
-// Verification status values for operations (exclude "all")
-const VERIFICATION_STATUS_VALUES_STRICT = ["verified", "pending", "rejected", "expired", "tampered", "revoked"] as const;
-
 // Verification method values
 const VERIFICATION_METHOD_VALUES = ["all", "manual", "qr", "public", "hash", "api"] as const;
 
 // Verification method values for operations (exclude "all")
 const VERIFICATION_METHOD_VALUES_STRICT = ["manual", "qr", "public", "hash", "api"] as const;
-
-// Verification result values
-const VERIFICATION_RESULT_VALUES = ["success", "failure", "mismatch"] as const;
 
 // Verify document schema
 export const verifyDocumentSchema = z.object({
@@ -78,22 +72,8 @@ export const getVerificationsSchema = z.object({
   search: z.string().optional(),
 });
 
-// Public verification schema
-export const publicVerifySchema = z.object({
-  token: z.string().min(64, "Invalid verification token").max(64, "Invalid verification token"),
-});
 
 // Validate verification token format
 export const isValidVerificationToken = (token: string): boolean => {
   return /^[a-f0-9]{64}$/.test(token);
-};
-
-// Validate hash format (SHA-256)
-export const isValidHash = (hash: string): boolean => {
-  return /^[a-f0-9]{64}$/i.test(hash);
-};
-
-// Validate checksum format
-export const isValidChecksum = (checksum: string): boolean => {
-  return /^[a-f0-9]{16,64}$/i.test(checksum);
 };

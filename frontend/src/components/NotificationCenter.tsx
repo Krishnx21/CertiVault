@@ -20,9 +20,10 @@ import { Notification } from "../types.js";
 interface NotificationCenterProps {
   isOpen: boolean;
   onClose: () => void;
+  onChange: () => void;
 }
 
-export function NotificationCenter({ isOpen, onClose }: NotificationCenterProps) {
+export function NotificationCenter({ isOpen, onClose, onChange }: NotificationCenterProps) {
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -41,20 +42,16 @@ export function NotificationCenter({ isOpen, onClose }: NotificationCenterProps)
   }, [isOpen, filter]);
 
   useEffect(() => {
-    let pollInterval: number;
-    if (isOpen) {
-      pollInterval = window.setInterval(() => {
-        loadUnreadCount();
-      }, 30000); // Poll every 30 seconds
-    }
-    return () => {
-      if (pollInterval) window.clearInterval(pollInterval);
-    };
-  }, [isOpen]);
+    if (!isOpen) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) { void loadNotifications(1, true); void loadUnreadCount(); }
+    }, 20000);
+    return () => window.clearInterval(timer);
+  }, [isOpen, filter]);
 
-  const loadNotifications = async (pageNum = 1) => {
+  const loadNotifications = async (pageNum = 1, silent = false) => {
     if (pageNum === 1) {
-      setIsLoading(true);
+      if (!silent) setIsLoading(true);
     } else {
       setIsLoadingMore(true);
     }
@@ -69,7 +66,7 @@ export function NotificationCenter({ isOpen, onClose }: NotificationCenterProps)
       if (pageNum === 1) {
         setNotifications(response.notifications);
       } else {
-        setNotifications([...notifications, ...response.notifications]);
+        setNotifications(previous => [...previous, ...response.notifications]);
       }
       
       setPage(response.page);
@@ -103,6 +100,7 @@ export function NotificationCenter({ isOpen, onClose }: NotificationCenterProps)
   const markAsRead = async (notificationId: string) => {
     try {
       await api.markAsRead(notificationId);
+      onChange();
       setNotifications(
         notifications.map((n) =>
           n._id === notificationId ? { ...n, isRead: true } : n
@@ -117,6 +115,7 @@ export function NotificationCenter({ isOpen, onClose }: NotificationCenterProps)
   const markAllAsRead = async () => {
     try {
       await api.markAllAsRead();
+      onChange();
       setNotifications(notifications.map((n) => ({ ...n, isRead: true })));
       setUnreadCount(0);
     } catch (error) {
@@ -127,6 +126,7 @@ export function NotificationCenter({ isOpen, onClose }: NotificationCenterProps)
   const deleteNotification = async (notificationId: string) => {
     try {
       await api.deleteNotification(notificationId);
+      onChange();
       setNotifications(notifications.filter((n) => n._id !== notificationId));
       loadUnreadCount();
     } catch (error) {
@@ -137,6 +137,7 @@ export function NotificationCenter({ isOpen, onClose }: NotificationCenterProps)
   const deleteReadNotifications = async () => {
     try {
       await api.deleteReadNotifications();
+      onChange();
       setNotifications(notifications.filter((n) => !n.isRead));
       loadUnreadCount();
     } catch (error) {

@@ -41,5 +41,5 @@ spec:
   ports:
     - name: http
       port: {{ .Values.service.frontend.port }}
-      targetPort: {{ .Values.service.frontend.port }}
+      targetPort: 8080
       protocol: TCP

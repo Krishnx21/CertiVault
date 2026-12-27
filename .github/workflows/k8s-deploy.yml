@@ -56,17 +56,18 @@ jobs:
       # On manual dispatch: use the provided input
       - name: Resolve image tag
         id: tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.image_tag }}
         run: |
-          if [ "${{ github.event_name }}" = "release" ]; then
-            TAG="${{ github.event.release.tag_name }}"
-          else
-            TAG="${{ github.event.inputs.image_tag }}"
-          fi
-          # Strip leading 'v' for Docker tag compatibility
+          if [ "$EVENT_NAME" = release ]; then TAG="$RELEASE_TAG"; else TAG="$INPUT_TAG"; fi
           CLEAN_TAG="${TAG#v}"
-          echo "tag=${TAG}" >> $GITHUB_OUTPUT
-          echo "clean_tag=${CLEAN_TAG}" >> $GITHUB_OUTPUT
-          echo "Deploying tag: ${TAG} (clean: ${CLEAN_TAG})"
+          if ! [[ "$CLEAN_TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
+            echo "Invalid image tag"; exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "clean_tag=$CLEAN_TAG" >> "$GITHUB_OUTPUT"
 
       # ── Configure kubectl ───────────────────────────────────────────────────
       - name: Configure kubectl

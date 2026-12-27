@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
+import { useAuth } from "../contexts/AuthContext.js";
 import {
   Search as SearchIcon,
   X,
@@ -18,6 +19,7 @@ interface SearchResult {
   title: string;
   description?: string;
   category: string;
+  owner?: string;
   ownerName: string;
   tags: string[];
   status: string;
@@ -34,6 +36,7 @@ interface GlobalSearchProps {
 
 export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
   const navigate = useNavigate();
+  const currentUserId = useAuth().user?.id;
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -44,13 +47,16 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
   
   const inputRef = useRef<HTMLInputElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
-  const debounceRef = useRef<any>(null);
+
 
   // Load recent searches on mount
   useEffect(() => {
     const stored = localStorage.getItem("recentSearches");
     if (stored) {
-      setRecentSearches(JSON.parse(stored));
+      try {
+        const parsed: unknown = JSON.parse(stored);
+        if (Array.isArray(parsed)) setRecentSearches(parsed.filter((item): item is string => typeof item === "string"));
+      } catch { /* Ignore invalid saved search history. */ }
     }
   }, []);
 
@@ -64,90 +70,96 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
   // Handle keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
-        e.preventDefault();
-        onClose();
-      }
-      if (e.key === "Escape") {
+
+      if (isOpen && e.key === "Escape") {
         onClose();
       }
     };
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  }, [isOpen, onClose]);
 
-  // Debounced search
+  const searchVersion = useRef(0);
+  const [searchError, setSearchError] = useState("");
+
   const performSearch = useCallback(async (searchQuery: string) => {
+    const version = ++searchVersion.current;
     if (searchQuery.trim().length < 2) {
       setResults([]);
       setSuggestions([]);
+      setIsLoading(false);
       return;
     }
-
     setIsLoading(true);
+    setSearchError("");
     try {
-      const response = await api.globalSearch(searchQuery, { includeShared: true }, 1, 10);
-      setResults(response.documents);
-      
-      // Get suggestions
-      const suggestionsResponse = await api.getSearchSuggestions(searchQuery);
+      const [response, suggestionsResponse] = await Promise.all([
+        api.globalSearch(searchQuery, { includeShared: true }, 1, 10),
+        api.getSearchSuggestions(searchQuery).catch(() => []),
+      ]);
+      if (version !== searchVersion.current) return;
+      const documents = Array.isArray(response?.documents) ? response.documents : [];
+      setResults(documents);
       setSuggestions(suggestionsResponse);
-    } catch (error) {
-      console.error("Search failed:", error);
+      setShowSuggestions(documents.length === 0);
+    } catch {
+      if (version !== searchVersion.current) return;
       setResults([]);
+      setSuggestions([]);
+      setSearchError("Search is unavailable right now. Please try again.");
     } finally {
-      setIsLoading(false);
+      if (version === searchVersion.current) setIsLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (debounceRef.current) {
-      clearTimeout(debounceRef.current);
+    ++searchVersion.current;
+    if (!isOpen) {
+      setIsLoading(false);
+      return;
     }
-
-    if (query.trim().length >= 2) {
-      debounceRef.current = setTimeout(() => {
-        performSearch(query);
-      }, 300);
-    } else {
+    setSearchError("");
+    if (query.trim().length < 2) {
       setResults([]);
       setSuggestions([]);
-    setShowSuggestions(false);
+      setShowSuggestions(false);
+      setIsLoading(false);
+      return;
     }
-
-    return () => {
-      if (debounceRef.current) {
-        clearTimeout(debounceRef.current);
-      }
-    };
-  }, [query, performSearch]);
-
+    const timer = window.setTimeout(() => { void performSearch(query); }, 300);
+    return () => { window.clearTimeout(timer); ++searchVersion.current; };
+  }, [isOpen, query, performSearch]);
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setQuery(e.target.value);
     setSelectedIndex(-1);
-    setShowSuggestions(e.target.value.trim().length >= 2);
+    setShowSuggestions(false);
   };
 
-  const handleResultClick = (_result: SearchResult) => {
+  const handleResultClick = (result: SearchResult) => {
     // Save to recent searches
     const updatedRecent = [query, ...recentSearches.filter(s => s !== query)].slice(0, 5);
     setRecentSearches(updatedRecent);
     localStorage.setItem("recentSearches", JSON.stringify(updatedRecent));
 
-    navigate(`/documents`);
+    const ownerId = typeof result.owner === "string" ? result.owner : undefined;
+    if (ownerId && ownerId !== currentUserId) {
+      navigate(`/vault/shared/${ownerId}/documents`);
+    } else {
+      navigate(`/documents/${result._id}`);
+    }
     onClose();
   };
 
   const handleSuggestionClick = (suggestion: string) => {
     setQuery(suggestion);
     setShowSuggestions(false);
-    performSearch(suggestion);
+
   };
 
   const handleRecentSearchClick = (searchTerm: string) => {
     setQuery(searchTerm);
-    performSearch(searchTerm);
+
   };
 
   const clearRecentSearches = () => {
@@ -175,6 +187,7 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
   };
 
   const highlightText = (text: string, highlight: string) => {
+    if (typeof text !== "string") return "";
     if (!highlight || highlight.length < 2) return text;
     
     const regex = new RegExp(`(${highlight.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi");
@@ -250,7 +263,9 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
         </div>
 
         <div className="search-content" ref={resultsRef}>
-          {isLoading ? (
+          {searchError ? (
+            <div className="search-empty" role="alert">{searchError}</div>
+          ) : isLoading ? (
             <div className="search-loading">
               <Loader2 size={24} className="animate-spin" />
               <span>Searching...</span>
@@ -306,7 +321,7 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
                 </div>
               </div>
             </>
-          ) : showSuggestions && suggestions.length > 0 ? (
+          ) : showSuggestions && suggestions.length > 0 && results.length === 0 ? (
             <div className="search-section">
               <div className="search-section-header">
                 <SearchIcon size={16} />
@@ -359,7 +374,7 @@ export function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
                         <User size={12} />
                         {result.ownerName}
                       </span>
-                      {result.tags.length > 0 && (
+                      {Array.isArray(result.tags) && result.tags.length > 0 && (
                         <span className="search-result-tags">
                           <Tag size={12} />
                           {result.tags.slice(0, 2).join(", ")}

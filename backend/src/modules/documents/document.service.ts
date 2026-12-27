@@ -1,24 +1,27 @@
+import { permitsDocument } from "../vault/vault.access.js";
 /**
  * Document Service
  * Business logic for document operations
  */
 
+import { Types } from "mongoose";
 import { DocumentModel, IDocument } from "./document.model.js";
 import {
-  uploadToS3,
-  deleteFromS3,
+  uploadStoredFile,
+  deleteStoredFile,
   getPresignedDownloadUrl,
   getObjectBuffer,
   generateChecksum,
   generateHash,
   validateFileType,
-  getFileCategory,
   sanitizeFilename,
   StorageProvider,
-} from "./s3.service.js";
+} from "./storage.service.js";
 import { ApiError } from "../../utils/ApiError.js";
-import { getExtensionFromMimeType, validateFileSize } from "./document.validation.js";
-import path from "path";
+import { getExtensionFromMimeType, MAX_FILE_SIZE, validateFileSize } from "./document.validation.js";
+import { createModuleLogger } from "../../common/utils/logger.js";
+
+const log = createModuleLogger("documents");
 
 interface UploadDocumentInput {
   file: Buffer;
@@ -44,9 +47,9 @@ interface GetDocumentsInput {
   isArchived?: boolean;
   sortBy?: string;
   ownerId: string;
+  allowedDocumentIds?: string[];
   startDate?: string;
   endDate?: string;
-  owner?: string;
 }
 
 interface FilterDocumentsInput {
@@ -95,7 +98,7 @@ export const uploadDocument = async (input: UploadDocumentInput): Promise<IDocum
 
   // Validate file size
   if (!validateFileSize(fileSize)) {
-    throw new ApiError(400, "FILE_TOO_LARGE", "File size exceeds maximum limit of 50MB");
+    throw new ApiError(413, "FILE_TOO_LARGE", `File size must be between 1 and ${MAX_FILE_SIZE} bytes`);
   }
 
   // Check for duplicate by checksum
@@ -106,37 +109,49 @@ export const uploadDocument = async (input: UploadDocumentInput): Promise<IDocum
     throw new ApiError(409, "DUPLICATE_DOCUMENT", "Document with same content already exists");
   }
 
-  // Upload to storage (S3 → Cloudinary → Local fallback)
+  // Upload to the configured storage provider.
   const sanitizedFileName = sanitizeFilename(originalName);
-  const { key, url, provider } = await uploadToS3(file, sanitizedFileName, mimeType);
+  const { key, provider } = await uploadStoredFile(file, sanitizedFileName, mimeType);
 
-  // Create document record
-  const document = await DocumentModel.create({
-    title,
-    description,
-    category,
-    owner: ownerId,
-    ownerName,
-    ownerEmail,
-    tags: tags || [],
-    status: "pending",
-    verificationStatus: "not_verified",
-    storageUrl: url,
-    storageKey: key,
-    storageProvider: provider,
-    fileName: sanitizedFileName,
-    fileSize,
-    mimeType,
-    checksum,
-    hash,
-    isEncrypted: true,
-    metadata: {
-      originalName,
-      extension: getExtensionFromMimeType(mimeType),
-    },
-  });
-
-  return document.toObject() as unknown as IDocument;
+  const documentId = new Types.ObjectId();
+  try {
+    const document = await DocumentModel.create({
+      _id: documentId,
+      title,
+      description,
+      category,
+      owner: ownerId,
+      ownerName,
+      ownerEmail,
+      tags: tags || [],
+      status: "pending",
+      verificationStatus: "not_verified",
+      storageUrl: `/api/documents/${documentId}/view`,
+      storageKey: key,
+      storageProvider: provider,
+      fileName: sanitizedFileName,
+      fileSize,
+      mimeType,
+      checksum,
+      hash,
+      isEncrypted: provider === StorageProvider.S3,
+      metadata: {
+        originalName,
+        extension: getExtensionFromMimeType(mimeType),
+      },
+    });
+    return document.toObject() as unknown as IDocument;
+  } catch (error) {
+    // Only remove the object after confirming the database did not persist it.
+    try {
+      if (!(await DocumentModel.exists({ storageKey: key }))) {
+        await deleteStoredFile(key, provider);
+      }
+    } catch (cleanupError) {
+      log.error("Could not reconcile upload after database failure", { key, error: cleanupError });
+    }
+    throw error;
+  }
 };
 
 /**
@@ -153,7 +168,6 @@ export const getDocuments = async (input: GetDocumentsInput) => {
     isArchived,
     sortBy,
     ownerId,
-    owner,
     startDate,
     endDate,
   } = input;
@@ -165,11 +179,7 @@ export const getDocuments = async (input: GetDocumentsInput) => {
     owner: ownerId,
     isArchived: isArchived ?? false,
   };
-
-  // Owner filter (if specified, override the default owner filter)
-  if (owner && owner !== "all" && owner !== "me") {
-    query.owner = owner;
-  }
+  if (input.allowedDocumentIds !== undefined) query._id = { $in: input.allowedDocumentIds };
 
   if (status && status !== "all") {
     query.status = status;
@@ -285,7 +295,7 @@ export const deleteDocument = async (id: string, ownerId: string): Promise<void>
   }
 
   // Delete from S3
-  await deleteFromS3(document.storageKey);
+  await deleteStoredFile(document.storageKey, document.storageProvider as StorageProvider | undefined);
 
   // Delete from database
   await DocumentModel.deleteOne({ _id: id });
@@ -466,11 +476,11 @@ export const filterDocuments = async (input: FilterDocumentsInput) => {
     isArchived: isArchived ?? false,
   };
 
-  if (category) {
+  if (category && category !== "all") {
     query.category = category;
   }
 
-  if (status) {
+  if (status && status !== "all") {
     query.status = status;
   }
 
@@ -479,7 +489,7 @@ export const filterDocuments = async (input: FilterDocumentsInput) => {
   }
 
   if (fileType) {
-    query.mimeType = new RegExp(fileType, "i");
+    query.mimeType = new RegExp(fileType.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
   }
 
   if (startDate || endDate) {
@@ -568,7 +578,7 @@ export const getFavoriteDocuments = async (
 export const getDocumentForDownload = async (
   id: string,
   requesterId: string
-): Promise<{ document: IDocument; url: string; isLocal: boolean; localKey: string }> => {
+): Promise<{ document: IDocument; url?: string; isLocal: boolean; localKey: string }> => {
   // Try owner first
   let document = await DocumentModel.findOne({ _id: id, owner: requesterId });
 
@@ -589,36 +599,21 @@ export const getDocumentForDownload = async (
       status: "active",
     });
 
-    if (!vaultAccess) {
+    if (!vaultAccess || !permitsDocument(vaultAccess, id)) {
       throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Document not found or access denied");
     }
 
-    // View-only enforcement: viewers may open a document inline (see
-    // getDocumentForView) but must never download it. Only editors — and the
-    // owner, handled above — are allowed to pull the raw file down.
-    if (vaultAccess.role !== "editor") {
-      throw new ApiError(
-        403,
-        "DOWNLOAD_FORBIDDEN",
-        "You have view-only access to this vault and cannot download this document"
-      );
-    }
-
-    document = docById;
+    throw new ApiError(403, "DOWNLOAD_FORBIDDEN", "Shared vault access is view-only; downloading is disabled");
   }
 
-  // Increment download count
+  const isLocal = document.storageProvider === StorageProvider.LOCAL ||
+    (!document.storageProvider && !document.storageUrl?.startsWith("https://"));
+  const url = isLocal ? undefined : await getPresignedDownloadUrl(document.storageKey, document.fileName);
+
   await DocumentModel.findByIdAndUpdate(id, {
     $inc: { downloadCount: 1 },
     lastAccessedAt: new Date(),
   });
-
-  const isLocal = document.storageProvider === StorageProvider.LOCAL || !document.storageProvider;
-  const url = await getPresignedDownloadUrl(
-    document.storageKey,
-    document.storageProvider as StorageProvider,
-    document.fileName
-  );
 
   return {
     document: document as unknown as IDocument,
@@ -626,18 +621,6 @@ export const getDocumentForDownload = async (
     isLocal,
     localKey: document.storageKey,
   };
-};
-
-/**
- * Get document download URL
- * Accessible by the document owner OR any accepted shared member
- */
-export const getDocumentDownloadUrl = async (
-  id: string,
-  requesterId: string
-): Promise<string> => {
-  const { url } = await getDocumentForDownload(id, requesterId);
-  return url;
 };
 
 /**
@@ -671,7 +654,7 @@ export const getDocumentForView = async (
       status: "active",
     });
 
-    if (!vaultAccess) {
+    if (!vaultAccess || !permitsDocument(vaultAccess, id)) {
       throw new ApiError(404, "DOCUMENT_NOT_FOUND", "Document not found or access denied");
     }
 
@@ -706,7 +689,7 @@ export const getDocumentSummary = async (ownerId: string) => {
     DocumentModel.countDocuments({ owner: ownerId, isArchived: true }),
     DocumentModel.countDocuments({ owner: ownerId, isFavorite: true, isArchived: false }),
     DocumentModel.aggregate([
-      { $match: { owner: ownerId, isArchived: false } },
+      { $match: { owner: new Types.ObjectId(ownerId), isArchived: false } },
       { $group: { _id: null, total: { $sum: "$fileSize" } } },
     ]),
   ]);
@@ -729,7 +712,7 @@ export const getActivityTimeline = async (ownerId: string, limit = 20) => {
   const documents = await DocumentModel.find({ owner: ownerId })
     .sort({ updatedAt: -1 })
     .limit(limit)
-    .select("title fileName status verifiedAt verifiedBy archivedAt archivedBy favoritedAt createdAt updatedAt ownerName");
+    .select("title fileName status verifiedAt verifiedBy archivedAt archivedBy isArchived isFavorite favoritedAt createdAt updatedAt ownerName");
 
   const activities: Array<{
     id: string;
@@ -765,7 +748,7 @@ export const getActivityTimeline = async (ownerId: string, limit = 20) => {
         documentId: docObj._id.toString(),
         documentTitle: docObj.title,
         userId: (docObj.verifiedBy || ownerId).toString(),
-        userName: docObj.verifiedBy ? docObj.verifiedBy.toString() : docObj.ownerName,
+        userName: docObj.ownerName,
         timestamp: docObj.verifiedAt.toISOString(),
         details: `Verified as ${docObj.status}`,
       });
@@ -779,7 +762,7 @@ export const getActivityTimeline = async (ownerId: string, limit = 20) => {
         documentId: docObj._id.toString(),
         documentTitle: docObj.title,
         userId: (docObj.archivedBy || ownerId).toString(),
-        userName: docObj.archivedBy ? docObj.archivedBy.toString() : docObj.ownerName,
+        userName: docObj.ownerName,
         timestamp: docObj.archivedAt.toISOString(),
         details: "Archived document",
       });

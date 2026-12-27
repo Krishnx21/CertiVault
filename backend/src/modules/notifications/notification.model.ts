@@ -99,6 +99,7 @@ const notificationSchema = new Schema<INotification>(
 // Compound index for efficient queries
 notificationSchema.index({ userId: 1, isRead: 1, createdAt: -1 });
 notificationSchema.index({ userId: 1, createdAt: -1 });
+notificationSchema.index({ userId: 1, type: 1, "data.memberId": 1 }, { unique: true, partialFilterExpression: { type: "document_shared", "data.memberId": { $type: "string" } } });
 notificationSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 }); // TTL index for auto-deletion
 
 // Pre-find middleware to filter out expired notifications

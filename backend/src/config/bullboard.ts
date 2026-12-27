@@ -22,8 +22,12 @@ const log = createModuleLogger("bullboard");
 function basicAuth(): RequestHandler {
   return (req: Request, res: Response, next: NextFunction): void => {
     const env = getEnv();
-    const username = env.BULL_BOARD_USERNAME ?? "admin";
-    const password = env.BULL_BOARD_PASSWORD ?? "changeme";
+    const username = env.BULL_BOARD_USERNAME;
+    const password = env.BULL_BOARD_PASSWORD;
+    if (!username || !password) {
+      res.sendStatus(404);
+      return;
+    }
 
     const authHeader = req.headers.authorization ?? "";
 
@@ -35,9 +39,11 @@ function basicAuth(): RequestHandler {
 
     const base64 = authHeader.slice("Basic ".length);
     const decoded = Buffer.from(base64, "base64").toString("utf8");
-    const [user, pass] = decoded.split(":");
+    const separator = decoded.indexOf(":");
+    const user = decoded.slice(0, separator);
+    const pass = decoded.slice(separator + 1);
 
-    if (user !== username || pass !== password) {
+    if (separator < 0 || user !== username || pass !== password) {
       log.warn("Bull Board: failed auth attempt", {
         ip: req.ip,
         user: user ?? "(none)",

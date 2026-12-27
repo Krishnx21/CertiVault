@@ -28,7 +28,6 @@ import {
   searchVerificationsSchema,
   filterVerificationsSchema,
   getVerificationsSchema,
-  publicVerifySchema,
 } from "./verification.validation.js";
 
 /**
@@ -115,6 +114,11 @@ export const getVerification = async (
       userId
     );
 
+    if (res.locals.sharedVerification) {
+      const { verificationStatus, verificationMethod, verifiedAt, verificationAttempts, documentTitle, documentChecksum } = verification;
+      res.json({ data: { verificationStatus, verificationMethod, verifiedAt, verificationAttempts, documentTitle, documentChecksum } });
+      return;
+    }
     res.json({ data: verification });
   } catch (error) {
     next(error);
@@ -152,15 +156,10 @@ export const publicVerify = async (
 ): Promise<void> => {
   try {
     const { token } = req.params;
-    const ipAddress = req.ip;
-    const userAgent = req.get("user-agent");
 
     const verification = await getVerificationByToken(
       Array.isArray(token) ? token[0] : token
     );
-
-    // Create audit log for public verification
-    // (This is done inside the service, but we can add additional tracking here if needed)
 
     res.json({ data: verification });
   } catch (error) {

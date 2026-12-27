@@ -5,8 +5,6 @@
 import { User } from "./user.model.js";
 import { RefreshSession } from "../auth/refreshSession.model.js";
 import { ApiError } from "../../utils/ApiError.js";
-import bcrypt from "bcryptjs";
-import { getEnv } from "../../config/env.js";
 
 /**
  * Get user profile

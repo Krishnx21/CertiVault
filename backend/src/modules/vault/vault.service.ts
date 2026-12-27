@@ -7,9 +7,15 @@ import crypto from "crypto";
 import { VaultMember, IVaultMember } from "./vaultMember.model.js";
 import { User } from "../users/user.model.js";
 import { createNotification } from "../notifications/notification.service.js";
-import { queueDocumentShared, queueDocumentSharedNotif } from "../../queues/index.js";
+import { sendVaultInviteEmail } from "../../common/utils/vault-email.js";
+import { createModuleLogger } from "../../common/utils/logger.js";
+
+const log = createModuleLogger("vault");
 import { getEnv } from "../../config/env.js";
 import { ApiError } from "../../utils/ApiError.js";
+import { DocumentModel } from "../documents/document.model.js";
+import type { DocumentScope } from "./vault.access.js";
+import { ensureVaultInviteNotification } from "../notifications/vault-invite-notification.js";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -28,7 +34,9 @@ export async function inviteMember(
   ownerName: string,
   ownerEmail: string,
   memberEmail: string,
-  role: "viewer" | "editor"
+  role: "viewer" | "editor",
+  documentScope: DocumentScope,
+  documentIds: string[]
 ): Promise<IVaultMember> {
   const env = getEnv();
 
@@ -43,6 +51,7 @@ export async function inviteMember(
     memberEmail: memberEmail.toLowerCase(),
   });
 
+  const validatedIds = await validateDocumentGrant(vaultOwnerId, documentScope, documentIds);
   if (existing) {
     if (existing.status === "pending" || existing.status === "active") {
       throw new ApiError(
@@ -64,7 +73,9 @@ export async function inviteMember(
     vaultOwnerId,
     memberUserId: null,
     memberEmail: memberEmail.toLowerCase(),
-    role,
+    role: "viewer",
+    documentScope,
+    documentIds: validatedIds,
     status: "pending",
     inviteToken,
     inviteExpiresAt: inviteExpiresAt(),
@@ -76,24 +87,41 @@ export async function inviteMember(
     isActive: true,
   });
 
-  // Send invite email via queue (always)
-  await queueDocumentShared({
+  void sendVaultInviteEmail({
     email: memberEmail,
     recipientName: recipientUser?.name ?? "there",
-    ownerName,
-    role,
-    inviteUrl,
-  });
+    ownerName, role, inviteUrl,
+  }).catch(() => log.error("Invitation email delivery failed", { memberId: member._id.toString() }));
 
-  // If the invitee has an account, also create an in-app notification
-  if (recipientUser) {
-    await queueDocumentSharedNotif({
-      recipientUserId: recipientUser._id.toString(),
-      ownerName,
-      role,
-    });
+  if (recipientUser?.isEmailVerified) {
+    await ensureVaultInviteNotification(recipientUser._id.toString(), member, ownerName)
+      .catch(() => log.warn("Invitation notification failed"));
   }
 
+  return member;
+}
+
+async function validateDocumentGrant(ownerId: string, scope: DocumentScope, ids: string[]) {
+  if (scope === "all") return [];
+  const unique = [...new Set(ids)];
+  if (!unique.length || unique.some(id => !/^[a-f0-9]{24}$/i.test(id))) {
+    throw new ApiError(400, "INVALID_DOCUMENT_SELECTION", "Select at least one valid document");
+  }
+  const count = await DocumentModel.countDocuments({ _id: { $in: unique }, owner: ownerId, isArchived: false });
+  if (count !== unique.length) {
+    throw new ApiError(400, "INVALID_DOCUMENT_SELECTION", "All selected documents must belong to your vault");
+  }
+  return unique;
+}
+
+export async function updateMemberAccess(ownerId: string, memberId: string, scope: DocumentScope, ids: string[]) {
+  const member = await VaultMember.findOne({ _id: memberId, vaultOwnerId: ownerId, status: { $in: ["active", "pending"] } });
+  if (!member) throw new ApiError(404, "MEMBER_NOT_FOUND", "Member not found");
+  const validatedIds = await validateDocumentGrant(ownerId, scope, ids);
+  member.role = "viewer";
+  member.documentScope = scope;
+  member.documentIds = validatedIds as unknown as typeof member.documentIds;
+  await member.save();
   return member;
 }
 
@@ -231,7 +259,7 @@ export async function acceptInvite(
     message: `${acceptor?.name ?? memberEmail} accepted your vault invite.`,
     data: { memberName: acceptor?.name, memberEmail, actionUrl: "/vault/members" },
     expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-  });
+  }).catch(() => log.warn("Accepted invite notification failed"));
 
   return member;
 }
@@ -360,13 +388,13 @@ export async function resendInvite(
 
   const inviteUrl = `${env.FRONTEND_ORIGIN}/vault/shared?invite=${member.inviteToken}`;
 
-  await queueDocumentShared({
+  void sendVaultInviteEmail({
     email: member.memberEmail,
     recipientName: "there",
     ownerName,
-    role: member.role,
+    role: "viewer",
     inviteUrl,
-  });
+  }).catch(() => log.error("Invitation email delivery failed", { memberId: member._id.toString() }));
 
   return member;
 }

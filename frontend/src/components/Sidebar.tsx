@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"; // UPDATED
-import { Check, FileCheck2, Files, FolderOpen, LayoutDashboard, Settings, ShieldCheck, Sparkles, Users, MoreHorizontal } from "lucide-react"; // UPDATED
+import { ArrowRight, FileCheck2, Files, FolderOpen, LayoutDashboard, Settings, ShieldCheck, Sparkles, Users } from "lucide-react"; // UPDATED
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext.js";
 import { api } from "../api.js"; // UPDATED
@@ -102,10 +102,8 @@ export function Sidebar({ mobileNav, summary }: SidebarProps) {
           <Sparkles size={16} />
         </div>
         <strong>Trust center</strong>
-        <p>Your workspace is protected and all files are integrity checked.</p>
-        <span>
-          <Check size={12} aria-hidden="true" /> Systems operational
-        </span>
+        <p>Review document verification and integrity status in your workspace.</p>
+        <Link to="/verification">Open verification <ArrowRight size={13} /></Link>
       </div>
 
       {/* User footer */}
@@ -117,9 +115,7 @@ export function Sidebar({ mobileNav, summary }: SidebarProps) {
           <strong>{user?.name || "User"}</strong>
           <span>{getRoleLabel()}</span>
         </div>
-        <button className="more-btn" aria-label="User options">
-          <MoreHorizontal size={16} />
-        </button>
+        <Link className="more-btn" to="/settings" aria-label="Account settings"><Settings size={16} /></Link>
       </div>
     </aside>
   );

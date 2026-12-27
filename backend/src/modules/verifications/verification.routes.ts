@@ -1,3 +1,4 @@
+import { requireVerificationAccess } from "./verification.access.js";
 /**
  * Verification Routes
  * All verification-related API endpoints
@@ -46,10 +47,10 @@ verificationRouter.get("/public/:token", publicVerificationLimiter, publicVerify
 verificationRouter.use(protect);
 
 // Verification operations
-verificationRouter.post("/documents/:documentId/verify", verifyDocument);
-verificationRouter.post("/documents/:documentId/reverify", reverifyDocument);
-verificationRouter.get("/documents/:documentId", getVerification);
-verificationRouter.get("/documents/:documentId/history", getVerificationHistoryController);
+verificationRouter.post("/documents/:documentId/verify", requireVerificationAccess(), verifyDocument);
+verificationRouter.post("/documents/:documentId/reverify", requireVerificationAccess(), reverifyDocument);
+verificationRouter.get("/documents/:documentId", requireVerificationAccess(true), getVerification);
+verificationRouter.get("/documents/:documentId/history", requireVerificationAccess(), getVerificationHistoryController);
 
 // Hash verification
 verificationRouter.post("/hash", verifyHash);
@@ -65,5 +66,5 @@ verificationRouter.get("/filter", filterVerificationsController);
 verificationRouter.get("/statistics", getStatistics);
 
 // QR code generation
-verificationRouter.post("/documents/:documentId/qr", generateQR);
-verificationRouter.get("/documents/:documentId/qr/download", downloadQR);
+verificationRouter.post("/documents/:documentId/qr", requireVerificationAccess(), generateQR);
+verificationRouter.get("/documents/:documentId/qr/download", requireVerificationAccess(), downloadQR);

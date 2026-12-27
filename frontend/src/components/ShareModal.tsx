@@ -60,18 +60,20 @@ export default function ShareModal({ documentId, documentTitle, onClose }: Share
         message?: string;
       } = { documentId };
       if (password) payload.password = password;
-      if (expiresAt) payload.expiresAt = expiresAt;
+      if (expiresAt) payload.expiresAt = new Date(expiresAt).toISOString();
       if (maxAccessCount) payload.maxAccessCount = parseInt(maxAccessCount, 10);
       if (recipientEmail) payload.recipientEmail = recipientEmail.trim();
       if (message) payload.message = message.trim();
 
       const response = await api.createShare(payload);
-      setShareUrl(response.data.shareUrl);
-      setSuccess(
-        recipientEmail
-          ? `Share link created and emailed to ${recipientEmail.trim()}.`
-          : "Share link created successfully!"
-      );
+      const url = new URL(response.data.shareUrl);
+      const publicUrl = `${window.location.origin}${url.pathname}`;
+      setShareUrl(publicUrl);
+      if (recipientEmail && response.data.emailStatus === "unavailable") {
+        setError("Email is not configured. Copy the link to share it.");
+      } else {
+        setSuccess(recipientEmail ? "Link created. Email delivery started." : "Share link created successfully!");
+      }
       loadExistingShares();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create share link");

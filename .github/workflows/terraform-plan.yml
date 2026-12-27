@@ -123,15 +123,6 @@ jobs:
           echo "exit_code=${PIPESTATUS[0]}" >> $GITHUB_OUTPUT
         continue-on-error: true   # capture output even on plan failure
 
-      # ── Save plan artifact for apply job (if merged) ────────────────────────
-      - name: Upload plan artifact
-        if: steps.check-creds.outputs.skip != 'true' && steps.init.outcome == 'success' && steps.plan.outcome == 'success'
-        uses: actions/upload-artifact@v4
-        with:
-          name: tfplan-${{ github.sha }}
-          path: terraform/tfplan.bin
-          retention-days: 7
-
       # ── Post plan as PR comment ─────────────────────────────────────────────
       - name: Post plan to PR
         uses: actions/github-script@v7
@@ -141,33 +132,22 @@ jobs:
           script: |
             const fs = require('fs');
             const plan = fs.readFileSync('terraform/plan.txt', 'utf8');
-            const maxLength = 65000;  // GitHub comment limit ~65k chars
-            const truncated = plan.length > maxLength
-              ? plan.slice(0, maxLength) + '\n\n...truncated (see full logs)'
-              : plan;
-
-            const outcome = '${{ steps.plan.outcome }}';
-            const fmtOutcome = '${{ steps.fmt.outcome }}';
-
-            const body = `## Terraform Plan — \`${{ github.event.pull_request.head.ref }}\`
+            const summary = plan.split("\n").filter(line =>
+              /^(Plan:|No changes\.|Error:)/.test(line)
+            ).map(line => line.startsWith("Error:") ? "Terraform reported an error; inspect the restricted workflow logs." : line).join("\n");
+            const outcome = "${{ steps.plan.outcome }}";
+            const body = `## Terraform Plan
 
             | Step | Status |
             |---|---|
-            | \`terraform init\` | ${{ steps.init.outcome == 'success' && '✅' || '❌' }} |
-            | \`terraform validate\` | ${{ steps.validate.outcome == 'success' && '✅' || '❌' }} |
-            | \`terraform fmt\` | ${fmtOutcome === 'success' ? '✅' : '⚠️ needs formatting'} |
-            | \`terraform plan\` | ${outcome === 'success' ? '✅' : '❌'} |
+            | Init | ${{ steps.init.outcome }} |
+            | Validate | ${{ steps.validate.outcome }} |
+            | Format | ${{ steps.fmt.outcome }} |
+            | Plan | ${outcome} |
 
-            <details>
-            <summary>Show plan output</summary>
-
-            \`\`\`hcl
-            ${truncated}
             \`\`\`
-
-            </details>
-
-            *Pushed by @${{ github.actor }}, action: \`${{ github.event_name }}\`*`;
+            ${summary || "No resource summary available."}
+            \`\`\``;
 
             // Delete previous plan comments to keep the PR clean
             const { data: comments } = await github.rest.issues.listComments({

@@ -6,21 +6,17 @@
 import passport from "passport";
 import { Strategy as GoogleStrategy } from "passport-google-oauth20";
 import { User } from "../modules/users/user.model.js";
-import {
-  generateTokenPair,
-  hashRefreshToken,
-  calculateTokenExpiration,
-} from "../utils/jwt.js";
-import { RefreshSession } from "../modules/auth/refreshSession.model.js";
-import { getEnv, isProduction } from "./env.js";
+import { getEnv } from "./env.js";
 
-// Configure Google Strategy
-passport.use(
+const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_CALLBACK_URL } = getEnv();
+export const isGoogleOAuthEnabled = Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET && GOOGLE_CALLBACK_URL);
+
+if (GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET && GOOGLE_CALLBACK_URL) passport.use(
   new GoogleStrategy(
     {
-      clientID: getEnv().GOOGLE_CLIENT_ID || "",
-      clientSecret: getEnv().GOOGLE_CLIENT_SECRET || "",
-      callbackURL: getEnv().GOOGLE_CALLBACK_URL || (isProduction ? "https://certivault-ixzb.onrender.com/api/auth/google/callback" : "http://localhost:5000/api/auth/google/callback"),
+      clientID: GOOGLE_CLIENT_ID,
+      clientSecret: GOOGLE_CLIENT_SECRET,
+      callbackURL: GOOGLE_CALLBACK_URL,
     },
     async (accessToken, refreshToken, profile, done) => {
       try {
@@ -85,20 +81,5 @@ passport.use(
     }
   )
 );
-
-// Serialize user for session
-passport.serializeUser((user: any, done) => {
-  done(null, user._id);
-});
-
-// Deserialize user from session
-passport.deserializeUser(async (id: string, done) => {
-  try {
-    const user = await User.findById(id);
-    done(null, user);
-  } catch (error) {
-    done(error, null);
-  }
-});
 
 export default passport;

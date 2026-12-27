@@ -1,10 +1,10 @@
-import React, { useState, useRef, useEffect } from "react";
-import { MoreVertical } from "lucide-react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import { MoreVertical } from "lucide-react";
 
 interface MenuItem {
   label: string;
-  icon: React.ReactNode;
+  icon: ReactNode;
   onClick: () => void;
   danger?: boolean;
   disabled?: boolean;
@@ -15,113 +15,96 @@ interface KebabMenuProps {
   position?: "bottom-right" | "bottom-left" | "top-right" | "top-left";
 }
 
-const KebabMenu: React.FC<KebabMenuProps> = ({ items, position = "bottom-right" }) => {
-  const [isOpen, setIsOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLDivElement>(null);
+export default function KebabMenu({ items, position = "bottom-right" }: KebabMenuProps) {
+  const [open, setOpen] = useState(false);
+  const [coordinates, setCoordinates] = useState<{ top: number; left: number } | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const positioned = coordinates !== null;
 
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node) &&
-          triggerRef.current && !triggerRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
+  useLayoutEffect(() => {
+    if (open && positioned) menu.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+  }, [open, positioned]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const placeMenu = () => {
+      if (!trigger.current || !menu.current) return;
+      const anchor = trigger.current.getBoundingClientRect();
+      const { width, height } = menu.current.getBoundingClientRect();
+      const gap = 6;
+      const margin = 8;
+      const rightSide = anchor.right + gap;
+      const leftSide = anchor.left - gap - width;
+      const preferRight = position.endsWith("right");
+      const rightFits = rightSide + width <= window.innerWidth - margin;
+      const leftFits = leftSide >= margin;
+      let left = preferRight
+        ? (rightFits || !leftFits ? rightSide : leftSide)
+        : (leftFits || !rightFits ? leftSide : rightSide);
+      let top = position.startsWith("top") ? anchor.bottom - height : anchor.top;
+      if (!rightFits && !leftFits) {
+        left = anchor.right - width;
+        top = anchor.bottom + gap + height <= window.innerHeight - margin
+          ? anchor.bottom + gap
+          : anchor.top - gap - height;
       }
+      setCoordinates({
+        top: Math.max(margin, Math.min(top, window.innerHeight - height - margin)),
+        left: Math.max(margin, Math.min(left, window.innerWidth - width - margin)),
+      });
     };
-
-    const handleEscape = (event: KeyboardEvent) => {
+    const outside = (event: MouseEvent) => {
+      if (!menu.current?.contains(event.target as Node) && !trigger.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") {
-        setIsOpen(false);
+        setOpen(false);
+        trigger.current?.focus();
       }
     };
-
-    if (isOpen) {
-      document.addEventListener("mousedown", handleClickOutside);
-      document.addEventListener("keydown", handleEscape);
-    }
-
+    placeMenu();
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", escape);
+    window.addEventListener("resize", placeMenu);
+    window.addEventListener("scroll", placeMenu, true);
     return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-      document.removeEventListener("keydown", handleEscape);
+      document.removeEventListener("mousedown", outside);
+      document.removeEventListener("keydown", escape);
+      window.removeEventListener("resize", placeMenu);
+      window.removeEventListener("scroll", placeMenu, true);
     };
-  }, [isOpen]);
+  }, [open, position]);
 
-  const getPositionStyles = () => {
-    const baseStyles = "absolute z-50 min-w-[180px] bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg shadow-xl py-1";
-    
-    switch (position) {
-      case "bottom-right":
-        return `${baseStyles} right-0 top-full mt-1`;
-      case "bottom-left":
-        return `${baseStyles} left-0 top-full mt-1`;
-      case "top-right":
-        return `${baseStyles} right-0 bottom-full mb-1`;
-      case "top-left":
-        return `${baseStyles} left-0 bottom-full mb-1`;
-      default:
-        return `${baseStyles} right-0 top-full mt-1`;
-    }
+  const handleMenuKeys = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const buttons = Array.from(menu.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+    if (!buttons.length) return;
+    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    buttons[(index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
   };
-
-  const handleKeyDown = (e: React.KeyboardEvent, index: number) => {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      const nextIndex = (index + 1) % items.length;
-      const nextButton = menuRef.current?.querySelector(`[data-index="${nextIndex}"]`) as HTMLButtonElement;
-      nextButton?.focus();
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      const prevIndex = (index - 1 + items.length) % items.length;
-      const prevButton = menuRef.current?.querySelector(`[data-index="${prevIndex}"]`) as HTMLButtonElement;
-      prevButton?.focus();
-    } else if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      items[index].onClick();
-      setIsOpen(false);
-    }
-  };
-
-  const MenuContent = () => (
-    <div className={getPositionStyles()} ref={menuRef} role="menu">
-      {items.map((item, index) => (
-        <button
-          key={index}
-          data-index={index}
-          onClick={() => {
-            if (!item.disabled) {
-              item.onClick();
-              setIsOpen(false);
-            }
-          }}
-          disabled={item.disabled}
-          className={`flex items-center gap-2 w-full px-3 py-2 text-sm text-left transition-colors ${
-            item.danger
-              ? "text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20"
-              : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-          } ${item.disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
-          onKeyDown={(e) => handleKeyDown(e, index)}
-          role="menuitem"
-        >
-          {item.icon}
-          <span>{item.label}</span>
-        </button>
-      ))}
-    </div>
-  );
 
   return (
-    <div className="relative" ref={triggerRef}>
-      <button
-        onClick={() => setIsOpen(!isOpen)}
-        className="icon-button"
-        aria-label="More options"
-        aria-expanded={isOpen}
-        aria-haspopup="true"
-      >
+    <>
+      <button ref={trigger} type="button" className="icon-button" aria-label="More options"
+        aria-expanded={open} aria-haspopup="menu"
+        onClick={() => { setCoordinates(null); setOpen(value => !value); }}>
         <MoreVertical size={16} />
       </button>
-      {isOpen && createPortal(<MenuContent />, document.body)}
-    </div>
+      {open && createPortal(
+        <div ref={menu} className="document-action-menu" role="menu"
+          style={{ position: "fixed", top: coordinates?.top ?? 0, left: coordinates?.left ?? 0, visibility: coordinates ? "visible" : "hidden" }}
+          onClick={event => event.stopPropagation()} onKeyDown={handleMenuKeys}>
+          {items.map(item => (
+            <button key={item.label} type="button" role="menuitem" disabled={item.disabled}
+              className={item.danger ? "danger" : undefined}
+              onClick={() => { setOpen(false); item.onClick(); }}>
+              {item.icon}<span>{item.label}</span>
+            </button>
+          ))}
+        </div>, document.body
+      )}
+    </>
   );
-};
-
-export default KebabMenu;
+}

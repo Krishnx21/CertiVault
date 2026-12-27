@@ -1,3 +1,4 @@
+import { syncPendingVaultInvites } from "./vault-invite-notification.js";
 /**
  * Notification Controller - Handles notification HTTP requests
  */
@@ -28,6 +29,7 @@ export const getNotificationsController = async (req: Request, res: Response, ne
     const limit = parseInt(req.query.limit as string) || 20;
     const unreadOnly = req.query.unreadOnly === "true";
 
+    if (req.user?.email && req.user.isEmailVerified) await syncPendingVaultInvites(userId, req.user.email);
     const result = await getUserNotifications(userId, { page, limit, unreadOnly });
 
     res.json({
@@ -49,6 +51,7 @@ export const getUnreadCountController = async (req: Request, res: Response, next
       return next(new ApiError(401, "UNAUTHORIZED", "User not authenticated"));
     }
 
+    if (req.user?.email && req.user.isEmailVerified) await syncPendingVaultInvites(userId, req.user.email);
     const count = await getUnreadCount(userId);
 
     res.json({

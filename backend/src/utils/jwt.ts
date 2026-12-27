@@ -97,16 +97,6 @@ export const verifyAccessToken = (token: string): TokenPayload => {
   }
 };
 
-/**
- * Decode token without verification (for debugging)
- */
-export const decodeToken = (token: string): TokenPayload | null => {
-  try {
-    return jwt.decode(token) as TokenPayload;
-  } catch {
-    return null;
-  }
-};
 
 /**
  * Generate email verification token

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { DocumentGlyph } from "../components/DocumentGlyph.js";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Archive, ArchiveRestore, CheckCircle2, Files,
   Filter, Grid3x3, List, ShieldCheck, Upload, X, Star,
@@ -47,25 +48,32 @@ export default function Documents() {
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [showFilters, setShowFilters] = useState(false);
 
+  const requestVersion = useRef(0);
+
   const load = useCallback(async () => {
+    const version = ++requestVersion.current;
     try {
       setLoading(true);
       const [docRes, sumRes] = await Promise.all([
         api.getDocuments({ search, status, category, isFavorite, isArchived, sortBy, startDate, endDate, owner, page, limit: 24 }),
         api.getDocumentSummary(),
       ]);
+      if (version !== requestVersion.current) return;
       setDocuments(docRes.documents);
       setSummary(sumRes.data);
       setFilteredTotal(docRes.total);
       setTotalPages(docRes.totalPages);
     } catch (err: any) {
-      setToast(err.message || "Failed to load documents");
+      if (version === requestVersion.current) setToast(err.message || "Failed to load documents");
     } finally {
-      setLoading(false);
+      if (version === requestVersion.current) setLoading(false);
     }
   }, [search, status, category, isFavorite, isArchived, sortBy, startDate, endDate, owner, page]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void load(); }, 250);
+    return () => { window.clearTimeout(timer); ++requestVersion.current; };
+  }, [load]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(""), 3500);
@@ -108,15 +116,6 @@ export default function Documents() {
   const clearFilters = () => { setStatus("all"); setCategory("all"); setIsFavorite(undefined); setIsArchived(undefined); setStartDate(""); setEndDate(""); setOwner("all"); setSearch(""); setPage(1); };
   const hasActiveFilters = status !== "all" || category !== "all" || isFavorite !== undefined || isArchived !== undefined || search !== "" || startDate !== "" || endDate !== "" || owner !== "all";
 
-  const DocIcon = ({ doc, size = 48 }: { doc: Document; size?: number }) => (
-    doc.thumbnailUrl
-      ? <img src={doc.thumbnailUrl} alt="" style={{ width: size, height: size, borderRadius: "var(--radius-md)", objectFit: "cover", flexShrink: 0 }}
-          onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
-      : <div style={{ width: size, height: size, background: "linear-gradient(135deg, var(--accent-blue), var(--accent-violet))", borderRadius: "var(--radius-md)", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: 700, fontSize: size * 0.4, flexShrink: 0, fontFamily: "'Manrope', sans-serif" }}>
-          {doc.fileName.charAt(0).toUpperCase()}
-        </div>
-  );
-
   return (
     <div className="app-shell">
       <Sidebar mobileNav={mobileNav} summary={summary} />
@@ -126,7 +125,7 @@ export default function Documents() {
         <div className="content">
 
           {/* Hero */}
-          <section className="hero-row">
+          <section className="hero-row library-heading">
             <div>
               <p className="eyebrow">Documents</p>
               <h1>My Documents</h1>
@@ -274,11 +273,11 @@ export default function Documents() {
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "1.25rem" }}>
               {documents.map(doc => (
                 <div key={doc._id} className="document-card" onClick={() => { setPreviewDocument(doc); setPreviewOpen(true); }}
-                  role="button" tabIndex={0} onKeyDown={e => e.key === "Enter" && (() => { setPreviewDocument(doc); setPreviewOpen(true); })()}
+                  role="button" tabIndex={0} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setPreviewDocument(doc); setPreviewOpen(true); } }}
                   aria-label={`Open ${doc.title}`}
                   style={{ padding: "1.25rem", gap: "1rem" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                    <DocIcon doc={doc} size={48} />
+                  <div className="document-card-top">
+                    <DocumentGlyph document={doc} size={48} />
                     <button
                       className="icon-button" style={{ width: 32, height: 32 }}
                       onClick={e => { e.stopPropagation(); toggleFavorite(doc._id, doc.isFavorite); }}
@@ -303,6 +302,8 @@ export default function Documents() {
                     >
                       <Download size={14} /> Download
                     </button>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.25rem" }} onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+                    <button className="icon-button document-delete-button" type="button" title="Delete document" aria-label={`Delete ${doc.title}`} onClick={() => void remove(doc._id)}><Trash2 size={16} /></button>
                     <KebabMenu
                       items={[
                         {
@@ -328,6 +329,7 @@ export default function Documents() {
                         }
                       ]}
                     />
+                    </div>
                   </div>
                 </div>
               ))}
@@ -341,7 +343,7 @@ export default function Documents() {
                     <tr key={doc._id}>
                       <td>
                         <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-                          <DocIcon doc={doc} size={36} />
+                          <DocumentGlyph document={doc} size={36} />
                           <div style={{ minWidth: 0 }}>
                             <div className="truncate" style={{ fontWeight: 500, color: "var(--text-primary)", maxWidth: 220 }}>{doc.title}</div>
                             <div className="truncate" style={{ fontSize: "0.75rem", color: "var(--text-muted)", maxWidth: 220 }}>{doc.fileName}</div>
@@ -358,6 +360,7 @@ export default function Documents() {
                           <button className="icon-button" style={{ width: 32, height: 32 }} onClick={() => toggleFavorite(doc._id, doc.isFavorite)} title={doc.isFavorite ? "Unfavorite" : "Favorite"}>
                             <Star size={15} color={doc.isFavorite ? "var(--accent-amber)" : undefined} fill={doc.isFavorite ? "var(--accent-amber)" : "none"} />
                           </button>
+                          <button className="icon-button document-delete-button" type="button" title="Delete document" aria-label={`Delete ${doc.title}`} onClick={() => void remove(doc._id)}><Trash2 size={16} /></button>
                           <KebabMenu
                             items={[
                               {

@@ -27,7 +27,7 @@ services:
     container_name: certivault-mongodb
     restart: unless-stopped
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     environment:
       MONGO_INITDB_DATABASE: certivault
     volumes:
@@ -47,9 +47,9 @@ services:
     container_name: certivault-redis
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     # Enable AOF persistence so jobs survive restarts
-    command: redis-server --appendonly yes
+    command: redis-server --appendonly yes --maxmemory-policy noeviction
     volumes:
       - redis_data:/data
     healthcheck:
@@ -78,6 +78,7 @@ services:
       MONGODB_URI: mongodb://mongodb:27017/certivault
       REDIS_URL: redis://redis:6379
       NODE_ENV: production
+      FRONTEND_ORIGIN: http://localhost:3000
     volumes:
       # Persist local uploads when S3 is not configured
       - uploads_data:/app/uploads
@@ -111,6 +112,7 @@ services:
       MONGODB_URI: mongodb://mongodb:27017/certivault
       REDIS_URL: redis://redis:6379
       NODE_ENV: production
+      FRONTEND_ORIGIN: http://localhost:3000
     depends_on:
       mongodb:
         condition: service_healthy
@@ -130,7 +132,7 @@ services:
     container_name: certivault-frontend
     restart: unless-stopped
     ports:
-      - "3000:80"
+      - "127.0.0.1:3000:8080"
     depends_on:
       backend:
         condition: service_healthy

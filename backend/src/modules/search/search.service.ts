@@ -3,11 +3,12 @@
  */
 
 import { DocumentModel } from "../documents/document.model.js";
+import { VaultMember } from "../vault/vaultMember.model.js";
 import { ApiError } from "../../utils/ApiError.js";
 
 interface SearchOptions {
   query: string;
-  userId?: string;
+  userId: string;
   filters?: {
     category?: string;
     status?: string;
@@ -49,11 +50,6 @@ export const globalSearch = async (options: SearchOptions): Promise<SearchResult
     };
   }
 
-  if (userId !== undefined && typeof userId !== "string") {
-    throw new ApiError(400, "INVALID_USER_ID", "User ID must be a string");
-  }
-  const cleanUserId = userId ? String(userId) : undefined;
-
   const skip = (page - 1) * limit;
   const searchQuery = query.trim();
 
@@ -84,64 +80,19 @@ export const globalSearch = async (options: SearchOptions): Promise<SearchResult
     }
   }
 
-  // If userId provided, only search user's documents (and shared if requested)
-  if (cleanUserId) {
-    const ownerQuery = { ...baseQuery, owner: cleanUserId };
-    
-    if (includeShared) {
-      // Search both owned and shared documents
-      const [ownedResults, sharedResults] = await Promise.all([
-        DocumentModel.find(ownerQuery)
-          .select("-storageKey -hash -checksum")
-          .skip(skip)
-          .limit(limit)
-          .sort({ score: { $meta: "textScore" }, createdAt: -1 })
-          .lean(),
-        DocumentModel.find({
-          ...baseQuery,
-          owner: { $ne: cleanUserId },
-        })
-          .select("-storageKey -hash -checksum")
-          .skip(skip)
-          .limit(limit)
-          .sort({ score: { $meta: "textScore" }, createdAt: -1 })
-          .lean(),
-      ]);
-
-      const combinedResults = [...ownedResults, ...sharedResults];
-      const total = await DocumentModel.countDocuments(ownerQuery) + 
-                    await DocumentModel.countDocuments({ ...baseQuery, owner: { $ne: cleanUserId } });
-
-      return {
-        documents: combinedResults.slice(0, limit),
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-      };
-    } else {
-      // Only search owned documents
-      const [documents, total] = await Promise.all([
-        DocumentModel.find(ownerQuery)
-          .select("-storageKey -hash -checksum")
-          .skip(skip)
-          .limit(limit)
-          .sort({ score: { $meta: "textScore" }, createdAt: -1 })
-          .lean(),
-        DocumentModel.countDocuments(ownerQuery),
-      ]);
-
-      return {
-        documents,
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-      };
-    }
+  if (includeShared) {
+    const grants = await VaultMember.find({ memberUserId: userId, status: "active" })
+      .select("vaultOwnerId documentScope documentIds").lean();
+    baseQuery.$or = [
+      { owner: userId },
+      ...grants.map(grant => grant.documentScope === "selected"
+        ? { owner: grant.vaultOwnerId, _id: { $in: grant.documentIds ?? [] } }
+        : { owner: grant.vaultOwnerId }),
+    ];
+  } else {
+    baseQuery.owner = userId;
   }
 
-  // Global search without user filter
   const [documents, total] = await Promise.all([
     DocumentModel.find(baseQuery)
       .select("-storageKey -hash -checksum")

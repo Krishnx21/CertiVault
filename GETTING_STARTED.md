@@ -4,7 +4,7 @@ This guide will help you set up and run CertiVault locally for development.
 
 ## Prerequisites
 
-- **Node.js 20+** - [Download Node.js](https://nodejs.org/)
+- **Node.js 24 LTS** - [Download Node.js](https://nodejs.org/)
 - **npm** or **pnpm** - Comes with Node.js
 - **MongoDB Atlas account** - [Get free cluster](https://www.mongodb.com/cloud/atlas/register)
 - **Git** - For cloning the repository
@@ -45,9 +45,8 @@ MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/certivault?retry
 
 # Required: JWT Secrets (generate secure random strings, min 32 chars)
 JWT_ACCESS_SECRET=your_super_secret_jwt_access_key_here_min_32_chars
-JWT_REFRESH_SECRET=your_super_secret_jwt_refresh_key_here_min_32_chars
 
-# Optional: Frontend Origin (default: http://localhost:5173)
+# Required: Browser origin for the frontend
 FRONTEND_ORIGIN=http://localhost:5173
 ```
 
@@ -115,7 +114,7 @@ curl http://localhost:5000/api/dashboard/summary
 
 ### Test Frontend
 
-Open http://localhost:5173 in your browser. You should see the CertiVault dashboard with sample documents.
+Open http://localhost:5173 in your browser. Create an account to open your dashboard and upload a document.
 
 ## Development Commands
 

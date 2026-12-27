@@ -41,9 +41,12 @@ spec:
         - name: frontend
           image: ghcr.io/krishnx21/certivault-frontend:latest
           imagePullPolicy: Always
+          env:
+            - name: BACKEND_UPSTREAM
+              value: certivault-backend:5000
           ports:
             - name: http
-              containerPort: 80
+              containerPort: 8080
               protocol: TCP
 
           resources:
@@ -57,7 +60,7 @@ spec:
           livenessProbe:
             httpGet:
               path: /
-              port: 80
+              port: 8080
             initialDelaySeconds: 10
             periodSeconds: 30
             timeoutSeconds: 5
@@ -66,7 +69,7 @@ spec:
           readinessProbe:
             httpGet:
               path: /
-              port: 80
+              port: 8080
             initialDelaySeconds: 5
             periodSeconds: 10
             timeoutSeconds: 3

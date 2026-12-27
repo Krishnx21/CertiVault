@@ -20,6 +20,8 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: NODE_VERSION
+        value: "24.16.0"
 
       # ── MongoDB ───────────────────────────────────────────────────────────
       - key: MONGODB_URI
@@ -27,8 +29,6 @@ services:
 
       # ── JWT ───────────────────────────────────────────────────────────────
       - key: JWT_ACCESS_SECRET
-        sync: false
-      - key: JWT_REFRESH_SECRET
         sync: false
       - key: JWT_ISSUER
         value: certivault-api
@@ -55,14 +55,6 @@ services:
       - key: AWS_REGION
         sync: false
       - key: AWS_S3_BUCKET
-        sync: false
-
-      # ── Cloudinary (optional) ────────────────────────────────────────────
-      - key: CLOUDINARY_CLOUD_NAME
-        sync: false
-      - key: CLOUDINARY_API_KEY
-        sync: false
-      - key: CLOUDINARY_API_SECRET
         sync: false
 
       # ── Email / SMTP (optional) ──────────────────────────────────────────
@@ -97,7 +89,7 @@ services:
       - key: BCRYPT_ROUNDS
         value: "12"
       - key: MAX_UPLOAD_BYTES
-        value: "10485760"
+        value: "52428800"
       - key: TRUST_PROXY
         value: "true"
       - key: LOG_LEVEL

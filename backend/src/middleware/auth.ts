@@ -6,7 +6,6 @@
 import { Request, Response, NextFunction } from "express";
 import { verifyAccessToken } from "../utils/jwt.js";
 import { User } from "../modules/users/user.model.js";
-import { RefreshSession } from "../modules/auth/refreshSession.model.js";
 import { ApiError } from "../utils/ApiError.js";
 
 declare global {
@@ -17,6 +16,7 @@ declare global {
         email: string;
         name: string;
         role: string;
+        isEmailVerified?: boolean;
       };
     }
   }
@@ -60,6 +60,7 @@ export const protect = async (
       email: decoded.email,
       name: decoded.name,
       role: decoded.role,
+      isEmailVerified: user.isEmailVerified,
     };
     
     next();
@@ -85,73 +86,7 @@ export const protect = async (
   }
 };
 
-/**
- * Authorize based on user role
- */
-export const authorize = (...roles: string[]) => {
-  return (req: Request, res: Response, next: NextFunction): void => {
-    if (!req.user) {
-      res.status(401).json({
-        success: false,
-        error: {
-          code: "UNAUTHORIZED",
-          message: "Authentication required.",
-        },
-      });
-      return;
-    }
-    
-    if (!roles.includes(req.user.role)) {
-      res.status(403).json({
-        success: false,
-        error: {
-          code: "FORBIDDEN",
-          message: "You do not have permission to perform this action.",
-        },
-      });
-      return;
-    }
-    
-    next();
-  };
-};
 
-/**
- * Optional auth - attach user if token exists, but don't require it
- */
-export const optionalAuth = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
-  try {
-    const authHeader = req.headers.authorization;
-    
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      next();
-      return;
-    }
-    
-    const token = authHeader.substring(7);
-    const decoded = verifyAccessToken(token);
-    
-    const user = await User.findById(decoded.userId).select("+isActive");
-    
-    if (user && user.isActive) {
-      req.user = {
-        userId: decoded.userId,
-        email: decoded.email,
-        name: decoded.name ?? "",
-        role: decoded.role,
-      };
-    }
-    
-    next();
-  } catch {
-    // If token is invalid, just continue without user
-    next();
-  }
-};
 
 /**
  * Verify email required

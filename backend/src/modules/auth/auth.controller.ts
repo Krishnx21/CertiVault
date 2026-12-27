@@ -4,6 +4,7 @@
  */
 
 import { Request, Response } from "express";
+import { clearRefreshCookie, readRefreshCookie, setRefreshCookie } from "./auth.cookie.js";
 import {
   register,
   login,
@@ -32,14 +33,7 @@ export const registerController = async (req: Request, res: Response): Promise<v
     userAgent
   );
 
-  // Set HTTP-only cookie for refresh token
-  res.cookie("refreshToken", result.tokens.refreshToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "strict",
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-    path: "/",
-  });
+  setRefreshCookie(res, result.tokens.refreshToken);
 
   res.status(201).json({
     success: true,
@@ -61,14 +55,7 @@ export const loginController = async (req: Request, res: Response): Promise<void
 
   const result = await login({ email, password }, ipAddress, userAgent);
 
-  // Set HTTP-only cookie for refresh token
-  res.cookie("refreshToken", result.tokens.refreshToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "strict",
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-    path: "/",
-  });
+  setRefreshCookie(res, result.tokens.refreshToken);
 
   res.status(200).json({
     success: true,
@@ -84,7 +71,7 @@ export const loginController = async (req: Request, res: Response): Promise<void
  * Refresh access token
  */
 export const refreshTokenController = async (req: Request, res: Response): Promise<void> => {
-  const tokenValue = req.cookies.refreshToken || req.body.refreshToken;
+  const tokenValue = readRefreshCookie(req) ?? req.body?.refreshToken;
   
   if (!tokenValue) {
     res.status(401).json({
@@ -102,14 +89,7 @@ export const refreshTokenController = async (req: Request, res: Response): Promi
 
   const tokens = await refreshToken(tokenValue, ipAddress, userAgent);
 
-  // Set new HTTP-only cookie for refresh token
-  res.cookie("refreshToken", tokens.refreshToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "strict",
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-    path: "/",
-  });
+  setRefreshCookie(res, tokens.refreshToken);
 
   res.status(200).json({
     success: true,
@@ -124,19 +104,13 @@ export const refreshTokenController = async (req: Request, res: Response): Promi
  * Logout user
  */
 export const logoutController = async (req: Request, res: Response): Promise<void> => {
-  const tokenValue = req.cookies.refreshToken || req.body.refreshToken;
+  const tokenValue = readRefreshCookie(req) ?? req.body?.refreshToken;
 
   if (tokenValue) {
     await logout(tokenValue);
   }
 
-  // Clear refresh token cookie
-  res.clearCookie("refreshToken", {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "strict",
-    path: "/",
-  });
+  clearRefreshCookie(res);
 
   res.status(200).json({
     success: true,
@@ -163,13 +137,7 @@ export const logoutAllController = async (req: Request, res: Response): Promise<
 
   await logoutAll(req.user.userId);
 
-  // Clear refresh token cookie
-  res.clearCookie("refreshToken", {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "strict",
-    path: "/",
-  });
+  clearRefreshCookie(res);
 
   res.status(200).json({
     success: true,

@@ -50,7 +50,7 @@ const SharedDocumentView: React.FC = () => {
   const [fileError, setFileError] = useState<string | null>(null);
 
   const pdfContainerRef = useRef<HTMLDivElement>(null);
-  const autoUnlockedRef = useRef(false);
+  const autoUnlockedRef = useRef<string | null>(null);
 
   const prevent = useCallback((e: React.SyntheticEvent) => e.preventDefault(), []);
 
@@ -73,6 +73,13 @@ const SharedDocumentView: React.FC = () => {
       setLoadingInfo(false);
       return;
     }
+    setLoadingInfo(true);
+    setInfo(null);
+    setInfoError(null);
+    setAccess(null);
+    setKind(null);
+    setUnlockError(null);
+    autoUnlockedRef.current = null;
     let cancelled = false;
     (async () => {
       try {
@@ -110,8 +117,8 @@ const SharedDocumentView: React.FC = () => {
 
   // Links with no password unlock automatically (still mints a scoped token).
   useEffect(() => {
-    if (info && !info.requiresPassword && !access && !autoUnlockedRef.current) {
-      autoUnlockedRef.current = true;
+    if (info && !info.requiresPassword && !access && autoUnlockedRef.current !== token) {
+      autoUnlockedRef.current = token ?? null;
       void doAccess(undefined);
     }
   }, [info, access, doAccess]);
@@ -279,6 +286,8 @@ const SharedDocumentView: React.FC = () => {
                 )}
               </button>
             </form>
+          ) : unlockError ? (
+            <button className="button primary" onClick={() => void doAccess(undefined)}>Try again</button>
           ) : (
             <div style={{ display: "flex", justifyContent: "center", padding: "1rem 0" }}>
               <div className="spinner" />

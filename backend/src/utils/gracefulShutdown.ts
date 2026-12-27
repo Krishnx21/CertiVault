@@ -6,10 +6,11 @@ interface ShutdownOptions {
     error?: (...args: any[]) => void;
   };
   processRef?: typeof process;
+  afterClose?: () => Promise<void>;
 }
 
 export const createShutdownHandler = (server: http.Server, options: ShutdownOptions = {}) => {
-  const { logger = console, processRef = process } = options;
+  const { logger = console, processRef = process, afterClose } = options;
   let isShuttingDown = false;
 
   return (signal: string) => {
@@ -24,11 +25,17 @@ export const createShutdownHandler = (server: http.Server, options: ShutdownOpti
       logger.log(`${signal} received; shutting down`);
     }
 
-    server.close((error) => {
+    server.close(async (error) => {
       if (error) {
         if (logger && typeof logger.error === "function") {
           logger.error("Failed to close the HTTP server", error);
         }
+        processRef.exitCode = 1;
+      }
+      try {
+        await afterClose?.();
+      } catch (cleanupError) {
+        logger.error?.("Failed to release server resources", cleanupError);
         processRef.exitCode = 1;
       }
     });

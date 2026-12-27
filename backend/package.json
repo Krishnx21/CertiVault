@@ -12,8 +12,8 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/",
-    "test": "tsx --test tests/unit/env.test.js tests/unit/gracefulShutdown.test.js tests/integration/app.test.ts",
-    "test:coverage": "node --test --experimental-test-coverage \"tests/**/*.test.js\"",
+    "test": "tsc -p tsconfig.tests.json && node --test .test-dist/tests/unit/*.test.js .test-dist/tests/integration/*.test.js",
+    "test:coverage": "tsc -p tsconfig.tests.json && node --test --experimental-test-coverage --test-coverage-include=\".test-dist/src/**/*.js\" .test-dist/tests/unit/*.test.js .test-dist/tests/integration/*.test.js",
     "format:check": "prettier --check \"src/**/*.js\" \"tests/**/*.js\" \"*.json\"",
     "format": "prettier --write \"src/**/*.js\" \"tests/**/*.js\" \"*.json\""
   },

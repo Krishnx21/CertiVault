@@ -4,9 +4,10 @@
  */
 
 import { Router } from "express";
-import { protect } from "../../middleware/auth.js";
+import { protect, requireVerifiedEmail } from "../../middleware/auth.js";
 import {
   inviteMemberController,
+  updateMemberAccessController,
   listMembersController,
   changeMemberRoleController,
   removeMemberController,
@@ -25,15 +26,16 @@ vaultRouter.use(protect);
 // ── Owner manages their vault ─────────────────────────────────────────────────
 vaultRouter.post("/members",               inviteMemberController);
 vaultRouter.get("/members",                listMembersController);
+vaultRouter.patch("/members/:memberId/access", updateMemberAccessController);
 vaultRouter.patch("/members/:memberId",    changeMemberRoleController);
 vaultRouter.delete("/members/:memberId",   removeMemberController);
 vaultRouter.post("/members/:memberId/resend", resendInviteController);
 
 // ── Member manages invites they received ──────────────────────────────────────
 // Static paths before param paths
-vaultRouter.get("/invites",                       getMyInvitesController);
-vaultRouter.post("/invites/:token/accept",        acceptInviteController);
-vaultRouter.post("/invites/:token/decline",       declineInviteController);
+vaultRouter.get("/invites",                       requireVerifiedEmail, getMyInvitesController);
+vaultRouter.post("/invites/:token/accept",        requireVerifiedEmail, acceptInviteController);
+vaultRouter.post("/invites/:token/decline",       requireVerifiedEmail, declineInviteController);
 vaultRouter.delete("/access/:vaultOwnerId",       leaveVaultController);
 
 // ── Member queries shared vaults ──────────────────────────────────────────────

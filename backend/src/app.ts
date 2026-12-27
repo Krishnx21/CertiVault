@@ -12,7 +12,8 @@ import cookieParser from "cookie-parser";
 // We handle NoSQL injection through input validation instead
 import hpp from "hpp";
 import rateLimit from "express-rate-limit";
-import path from "path";
+import { ApiError } from "./utils/ApiError.js";
+import { allowedBrowserOrigins } from "./config/origins.js";
 import { getEnv, isDevelopment, isProduction } from "./config/env.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { notFound } from "./middleware/notFound.js";
@@ -46,7 +47,7 @@ export const createApp = (): Express => {
   // ============================================
   // TRUST PROXY (for rate limiting behind reverse proxy)
   // ============================================
-  if (env.TRUST_PROXY || isProduction) {
+  if (env.TRUST_PROXY ?? isProduction) {
     app.set("trust proxy", 1);
   }
 
@@ -83,30 +84,16 @@ export const createApp = (): Express => {
   // ============================================
   // CORS CONFIGURATION
   // ============================================
-  const allowedOrigins = Array.from(
-    new Set([
-      env.FRONTEND_ORIGIN,
-      ...(isDevelopment ? [
-        "http://localhost:5173",
-        "http://localhost:5174",
-        "http://localhost:5175",
-        "http://127.0.0.1:5173",
-        "http://127.0.0.1:5174",
-        "http://127.0.0.1:5175",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-      ] : []),
-    ])
-  ).filter(Boolean);
+  const allowedOrigins = allowedBrowserOrigins;
 
   const corsOptions: cors.CorsOptions = {
     origin: (origin, callback) => {
       // Allow requests with no origin (mobile apps, Postman, curl)
       if (!origin) return callback(null, true);
-      if (allowedOrigins.includes(origin)) {
+      if (allowedOrigins.has(origin)) {
         return callback(null, true);
       }
-      return callback(new Error("Not allowed by CORS"));
+      return callback(new ApiError(403, "ORIGIN_NOT_ALLOWED", "Origin not allowed"));
     },
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
@@ -116,12 +103,12 @@ export const createApp = (): Express => {
     maxAge: 86400, // 24 hours
   };
 
+  app.use(requestId);
   app.use(cors(corsOptions));
 
   // ============================================
   // REQUEST IDENTIFICATION & LOGGING
   // ============================================
-  app.use(requestId);
   app.use(responseTime);
   // UPDATED — Prometheus HTTP metrics (before httpLogger so timing is accurate)
   app.use(metricsMiddleware);
@@ -156,6 +143,23 @@ export const createApp = (): Express => {
   const generalLimiter = rateLimit({
     windowMs: env.RATE_LIMIT_WINDOW_MS,
     max: env.RATE_LIMIT_MAX,
+    // Reads have their own budget so background refreshes cannot exhaust
+    // the budget for uploads and other mutations.
+    skip: (req) => req.method === "GET" || req.method === "HEAD",
+    message: {
+      error: {
+        code: "RATE_LIMIT_EXCEEDED",
+        message: "Too many requests, please try again later.",
+      },
+    },
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+
+  const readLimiter = rateLimit({
+    windowMs: env.RATE_LIMIT_WINDOW_MS,
+    max: Math.max(env.RATE_LIMIT_MAX, 600),
+    skip: (req) => req.method !== "GET" && req.method !== "HEAD",
     message: {
       error: {
         code: "RATE_LIMIT_EXCEEDED",
@@ -167,6 +171,7 @@ export const createApp = (): Express => {
   });
 
   app.use("/api", generalLimiter);
+  app.use("/api", readLimiter);
 
   // Stricter rate limit for auth endpoints
   const authLimiter = rateLimit({
@@ -181,7 +186,10 @@ export const createApp = (): Express => {
     skipSuccessfulRequests: false,
   });
 
-  app.use("/api/auth", authLimiter);
+  app.use([
+    "/api/auth/register", "/api/auth/login", "/api/auth/forgot-password",
+    "/api/auth/reset-password", "/api/auth/resend-verification",
+  ], authLimiter);
 
   // ============================================
   // STATIC FILES (for production and local file serving)
@@ -189,10 +197,6 @@ export const createApp = (): Express => {
   if (isProduction) {
     app.use(express.static("public"));
   }
-
-  // Serve uploaded files from local storage (for development without AWS S3)
-  const uploadsDir = path.join(process.cwd(), "uploads");
-  app.use("/api/files", express.static(uploadsDir));
 
   // ============================================
   // API ROUTES
@@ -202,11 +206,6 @@ export const createApp = (): Express => {
       status: "success",
       message: "CertiVault API is running",
     });
-  });
-  // Express 5 no longer auto-handles HEAD for app.get() routes,
-  // so Render's uptime probe (which sends HEAD /) would 404 without this.
-  app.head("/", (_req, res) => {
-    res.status(200).end();
   });
   // Favicon handler to suppress 404 errors
   app.get("/favicon.ico", (_req, res) => {
@@ -243,39 +242,10 @@ export const createApp = (): Express => {
   // Protected by HTTP Basic Auth
   // Access: http://localhost:5000/admin/queues
   // ============================================
-  const { router: bullBoardRouter, authMiddleware: bullBoardAuth } =
-    createBullBoardRouter();
-  app.use("/admin/queues", bullBoardAuth, bullBoardRouter);
-
-  // Serve local files for development with proper headers
-  app.use("/api/files", (req, res, next) => {
-    express.static(path.join(process.cwd(), "uploads", "documents"))(req, res, (err) => {
-      if (!err && res.statusCode === 200) {
-        // Set proper MIME type based on file extension
-        const filePath = path.join(process.cwd(), "uploads", "documents", req.path);
-        const ext = path.extname(filePath).toLowerCase();
-        const mimeTypes: Record<string, string> = {
-          '.pdf': 'application/pdf',
-          '.doc': 'application/msword',
-          '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          '.xls': 'application/vnd.ms-excel',
-          '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          '.png': 'image/png',
-          '.jpg': 'image/jpeg',
-          '.jpeg': 'image/jpeg',
-          '.zip': 'application/zip',
-        };
-        if (mimeTypes[ext]) {
-          res.setHeader('Content-Type', mimeTypes[ext]);
-        }
-        // Set Content-Disposition for download
-        const filenameParam = req.query.filename as string;
-        const filename = filenameParam || path.basename(filePath);
-        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-      }
-      next(err);
-    });
-  });
+  if (env.BULL_BOARD_USERNAME && env.BULL_BOARD_PASSWORD) {
+    const { router, authMiddleware } = createBullBoardRouter();
+    app.use("/admin/queues", authMiddleware, router);
+  }
 
   // ============================================
   // ERROR HANDLING
