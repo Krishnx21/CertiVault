@@ -35,16 +35,24 @@ const Login: React.FC = () => {
     }
   };
 
-  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [googleStatus, setGoogleStatus] = useState<"checking" | "enabled" | "disabled" | "unavailable">("checking");
+  const [googleCheck, setGoogleCheck] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
+    let active = true;
+    setGoogleStatus("checking");
+    const timeout = window.setTimeout(() => controller.abort(), 12000);
     fetch(`${API_BASE_URL}/api/auth/providers`, { signal: controller.signal })
       .then(async (response) => {
-        if (response.ok) setGoogleEnabled((await response.json()).data.google === true);
+        if (!response.ok) throw new Error("Provider check failed");
+        const data = await response.json();
+        if (typeof data?.data?.google !== "boolean") throw new Error("Invalid provider response");
+        if (active) setGoogleStatus(data.data.google ? "enabled" : "disabled");
       })
-      .catch(() => { /* Password sign-in remains available. */ });
-    return () => controller.abort();
-  }, []);
+      .catch(() => { if (active) setGoogleStatus("unavailable"); })
+      .finally(() => window.clearTimeout(timeout));
+    return () => { active = false; window.clearTimeout(timeout); controller.abort(); };
+  }, [googleCheck]);
 
   const handleGoogleLogin = () => {
     window.location.href = `${API_BASE_URL}/api/auth/google`;
@@ -127,13 +135,14 @@ const Login: React.FC = () => {
           </button>
         </form>
 
-        {googleEnabled && <>
+        <>
         <div className="auth-divider">Or continue with</div>
 
         {/* Google */}
         <button
           type="button"
           onClick={handleGoogleLogin}
+          disabled={googleStatus !== "enabled"}
           className="button ghost"
           style={{ width: "100%", justifyContent: "center", minHeight: "44px" }}
         >
@@ -145,7 +154,17 @@ const Login: React.FC = () => {
           </svg>
           Sign in with Google
         </button>
-        </>}
+        {googleStatus === "disabled" && (
+          <p role="status" className="auth-provider-note">Google sign-in is not configured on the server.</p>
+        )}
+        {googleStatus === "unavailable" && (
+          <p role="status" className="auth-provider-note">
+            Could not check Google sign-in availability.{" "}
+            <button type="button" className="auth-provider-retry" onClick={() => setGoogleCheck(n => n + 1)}>Retry</button>
+          </p>
+        )}
+        {googleStatus === "checking" && <p role="status" className="auth-provider-note">Checking Google sign-in…</p>}
+        </>
 
         {/* Footer link */}
         <p style={{ textAlign: "center", fontSize: "0.875rem", color: "var(--text-secondary)", marginTop: "1.5rem" }}>

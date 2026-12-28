@@ -11,7 +11,7 @@ services:
     # All commands run from the repo root, so prefix with the subdirectory
     rootDir: backend
 
-    buildCommand: npm ci && npm run build
+    buildCommand: npm ci --include=dev && npm run build
     startCommand: node dist/server.js
 
     # Health-check — Render will restart the instance if this path stops responding
