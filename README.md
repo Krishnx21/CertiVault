@@ -2,7 +2,7 @@
 
 # CertiVault
 
-### Document management with local AI, verification and controlled sharing
+## Document management with local AI, verification and controlled sharing
 
 A full-stack workspace for summarizing documents with OCR and a local language model, organizing files, tracking verification and sharing selected documents through vault invitations.
 

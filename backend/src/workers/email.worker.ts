@@ -5,7 +5,7 @@
  */
 
 import { Worker, Job } from "bullmq";
-import nodemailer from "nodemailer";
+import nodemailer, { type Transporter } from "nodemailer";
 import { createBullMQConnection } from "../config/redis.js";
 import { EMAIL_QUEUE_NAME } from "../queues/email.queue.js";
 import type { EmailJobData } from "../queues/email.queue.js";
@@ -16,9 +16,9 @@ const log = createModuleLogger("email-worker");
 
 // ─── SMTP transporter (lazy — only used when SMTP credentials present) ─────────
 
-let _transporter: nodemailer.Transporter | null = null;
+let _transporter: Transporter | null = null;
 
-function getTransporter(): nodemailer.Transporter | null {
+function getTransporter(): Transporter | null {
   const env = getEnv();
   
   if (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS) {
@@ -76,7 +76,7 @@ function htmlWrapper(title: string, body: string): string {
 // ─── Per-job-type senders ─────────────────────────────────────────────────────
 
 async function sendWelcomeEmail(
-  transporter: nodemailer.Transporter,
+  transporter: Transporter,
   job: Job<EmailJobData>
 ): Promise<void> {
   const data = job.data as { type: "welcome-email"; email: string; name: string };
@@ -106,7 +106,7 @@ async function sendWelcomeEmail(
 }
 
 async function sendEmailVerification(
-  transporter: nodemailer.Transporter,
+  transporter: Transporter,
   job: Job<EmailJobData>
 ): Promise<void> {
   const data = job.data as {
@@ -139,7 +139,7 @@ async function sendEmailVerification(
 }
 
 async function sendPasswordReset(
-  transporter: nodemailer.Transporter,
+  transporter: Transporter,
   job: Job<EmailJobData>
 ): Promise<void> {
   const data = job.data as {
@@ -175,7 +175,7 @@ async function sendPasswordReset(
 }
 
 async function sendDocumentShared(
-  transporter: nodemailer.Transporter,
+  transporter: Transporter,
   job: Job<EmailJobData>
 ): Promise<void> {
   const data = job.data as {
@@ -226,7 +226,7 @@ async function sendDocumentShared(
 }
 
 async function sendDocumentShareLink(
-  transporter: nodemailer.Transporter,
+  transporter: Transporter,
   job: Job<EmailJobData>
 ): Promise<void> {
   const data = job.data as {
@@ -279,7 +279,7 @@ async function sendDocumentShareLink(
 }
 
 async function sendDocumentVerified(
-  transporter: nodemailer.Transporter,
+  transporter: Transporter,
   job: Job<EmailJobData>
 ): Promise<void> {
   const data = job.data as {
@@ -325,7 +325,7 @@ async function sendDocumentVerified(
 }
 
 async function sendExpiryReminder(
-  transporter: nodemailer.Transporter,
+  transporter: Transporter,
   job: Job<EmailJobData>
 ): Promise<void> {
   const data = job.data as {

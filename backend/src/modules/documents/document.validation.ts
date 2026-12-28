@@ -6,8 +6,8 @@
 import { z } from "zod";
 import { env } from "../../config/env.js";
 
-export const pageParam = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(100000)).default("1");
-export const limitParam = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(100)).default("20");
+export const pageParam = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(100000)).prefault("1");
+export const limitParam = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(100)).prefault("20");
 
 // Upload document schema
 export const uploadDocumentSchema = z.object({
