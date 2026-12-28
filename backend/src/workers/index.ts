@@ -7,6 +7,7 @@
  */
 
 
+import { startInsightsWorker } from "../modules/documents/insights.js";
 import type { Worker } from "bullmq";
 import { connectDB, disconnectDB } from "../config/db.js";
 import { redis, disconnectRedis } from "../config/redis.js";
@@ -48,6 +49,7 @@ async function start(): Promise<void> {
 
   // ── Spawn workers ────────────────────────────────────────────────────────
   const workers: Worker[] = [
+    startInsightsWorker(),
     startEmailWorker(),
     startNotificationWorker(),
   ];

@@ -29,7 +29,19 @@ const request = async <T>(path: string, options?: RequestInit): Promise<T> => {
   return response.json() as Promise<T>;
 };
 
+export interface InsightResult {
+  lowQuality?: boolean;
+  validated?: boolean;
+  stale?: boolean;
+  status: "pending" | "ready" | "failed" | "expired";
+  text?: string;
+  partial?: boolean;
+  suggestion?: { category: string; summary: string; issuer: string; dates: string[] };
+}
+
 export const api = {
+  insights: (id: string, method: "GET" | "POST" | "DELETE", signal?: AbortSignal) =>
+    request<{ data: InsightResult | null }>(`/api/documents/${id}/insights`, { method, signal }),
   // Documents
   getDocuments: (params?: {
     page?: number;

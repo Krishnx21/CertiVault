@@ -6,6 +6,7 @@ import mongoose, { Document, Schema } from "mongoose";
 
 export interface IDocument extends Document {
   _id: mongoose.Types.ObjectId;
+  insights?: import("./insights.js").Insights;
   title: string;
   description?: string;
   category: string;
@@ -49,6 +50,7 @@ export interface IDocument extends Document {
 
 const documentSchema = new Schema<IDocument>(
   {
+    insights: { type: Schema.Types.Mixed, select: false },
     title: {
       type: String,
       required: [true, "Title is required"],

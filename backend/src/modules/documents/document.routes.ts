@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { insights } from "./insights.js";
 import multer from "multer";
 import { MAX_FILE_SIZE } from "./document.validation.js";
 import { protect } from "../../middleware/auth.js";
@@ -35,6 +36,7 @@ export const documentRouter = Router();
 
 // Protected routes
 documentRouter.use(protect);
+documentRouter.route("/:id/insights").get(insights).post(insights).delete(insights);
 
 documentRouter.get("/summary", getSummary);
 documentRouter.get("/activity", getActivityTimelineController);

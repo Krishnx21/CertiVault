@@ -17,7 +17,7 @@ Read the project first, then practice explaining your decisions aloud. The answe
 
 > CertiVault is a document management workspace built with React, TypeScript and Express. MongoDB stores metadata and access records, while files use S3 or local storage. Redis and BullMQ support background work such as email and notifications. Users can organize documents, track verification records and invite viewers to all or selected files. I worked on access checks, search behavior and preview usability. I can explain the request flow, the trade-offs and the tests behind those changes.
 
-Adapt the last sentence to your actual contribution. The AI document pipeline is proposed in this guide and is not currently implemented.
+Adapt the last sentence to your actual contribution. Explain the opt-in OCR pipeline separately from the planned semantic search feature.
 
 ## Two-day plan
 
@@ -222,7 +222,7 @@ Measure latency by route and dependency, inspect database query plans, storage c
 
 ## AI and ML fundamentals
 
-The following questions prepare you for an AI/ML interview. The proposed CertiVault AI pipeline is **not implemented** yet.
+The following questions prepare you for an AI/ML interview. The code includes local OCR and an Ollama adapter. Embeddings and semantic search remain design topics.
 
 **Q. AI vs ML vs deep learning?**
 
@@ -356,18 +356,66 @@ Validate against a schema, reject unexpected fields and retry within a bounded p
 A model can extract or flag fields. Authenticity needs trusted issuer evidence or signature verification. Keep human review and model suggestions distinct.
 
 
-## Proposed AI design
+## AI Insights implementation
 
 1. Ask for explicit consent before processing a document. Enforce owner access and file limits.
 2. Queue a document ID in BullMQ. Recheck authorization and document state in the worker.
 3. Extract text from text PDFs. Render scanned pages and run OCR where needed.
 4. Send a bounded text excerpt to a locally hosted Ollama model. Validate the JSON response and label output as a suggestion.
-5. Store status, model version and results in MongoDB with access controls. Avoid logging document text.
+5. Store status, the configured model tag for successful suggestions, and results in MongoDB with access controls. Avoid logging document text.
 6. Show an AI Insights panel with pending, failed and completed states.
 7. Later add embeddings and permission-filtered retrieval. Test isolation across users and selected scopes.
 
-Keep AI suggestions separate from verification status. Use timeouts, limited retries and idempotent jobs. Do not claim model training or measured accuracy until you have done it.
+Keep AI suggestions separate from verification status. Ollama requests have a 90-second timeout. The owner can retry failed jobs or jobs pending for five minutes. Do not claim model training or measured accuracy until you have done it.
 
+
+### AI Insights interview questions
+
+**Resume bullet for applied AI roles**
+
+> Built an asynchronous document analysis pipeline with PDF.js, Tesseract.js and local Qwen inference via Ollama, using BullMQ and Redis for background jobs and source checks to filter unsupported dates and invoice labels.
+
+**How would you demonstrate it?** Compare a searchable PDF with a scanned page. Show the extracted text beside the summary, then use a noisy image to demonstrate when the system withholds a prediction.
+
+**Q. Explain one analysis request in 30 seconds.**
+
+The owner clicks Analyze in the document preview. Express checks ownership and file limits, records a pending run in MongoDB and queues identifiers in BullMQ. The worker fetches the file from storage, extracts text, asks Ollama for suggestions and saves the result. React polls every five seconds while pending. Closing the preview stops polling.
+
+**Q. Why use PDF.js and Tesseract together?**
+
+PDF.js reads the text layer directly. For a page without text, it renders a bitmap for Tesseract. This avoids OCR cost on searchable PDFs. A mixed page with a small text header and a scanned body can miss content. A useful improvement would be to measure text coverage before skipping OCR.
+
+**Q. What exactly did you train?**
+
+I used pretrained components for inference. Tesseract recognizes English text and the local language model suggests a summary, issuer, dates and category. I wrote the integration and validation. Training accuracy would be the wrong metric for this work.
+
+**Q. How do you stop a shared viewer from reading extracted text?**
+
+The API matches both the document ID and authenticated owner for GET, POST and DELETE. The worker checks ownership and the run ID again. Mongoose excludes insights from ordinary document queries. The browser hides the panel on shared previews. A useful regression test requests another account's insights directly and expects 404.
+
+**Q. What if two requests arrive together or an old job finishes late?**
+
+A conditional MongoDB update claims the previous run ID. One caller wins and the other can refresh. A worker writes only if its run is still pending. Clearing or replacing a run prevents an old result from overwriting the new state. A crash between saving and enqueueing can leave a pending record. After five minutes the user can retry. A transactional outbox would reduce this gap.
+
+**Q. Can a document instruct the model to mark itself verified?**
+
+Document text is untrusted input. The model has no tools. Zod rejects extra fields such as verified and restricts categories. The worker writes only the insights field. Even valid JSON can contain invented facts, so the UI asks the owner to review suggestions.
+
+**Q. How do you demonstrate graceful degradation?**
+
+Use a synthetic scan. Stop Ollama while keeping Redis and the worker running. The extracted text should still appear. Start the local model and retry. An unavailable Redis connection instead prevents the request from being queued. Check the worker separately when a request remains pending.
+
+**Q. What does local processing mean for privacy?**
+
+The model endpoint is loopback on the worker. Storage and MongoDB may still be hosted. Up to 6,000 characters and the suggestions are saved with the document. Clear insights removes that field. Avoid claiming end-to-end encryption or deletion from backups.
+
+**Q. How would you evaluate the model before putting numbers on a resume?**
+
+Use a held-out set of synthetic or consented scans with known transcripts, labels and dates. Measure character error rate, macro F1 for categories, date exact match and p95 processing time. Compare against keyword rules. Report separate results for native PDFs and scans.
+
+**Q. Which checks are automated and what still needs a demo?**
+
+See [insights tests](backend/tests/unit/insights.test.ts). They exercise OCR on a generated image and scanned PDF, PDF page limits, mocked Ollama responses and owner-scoped lookups. For a full demo, run MongoDB, Redis, the worker and Ollama together. Verify the result survives reopening and disappears after Clear insights. Confirm a second account cannot retrieve it.
 
 ## Five interview stories
 
@@ -489,7 +537,7 @@ Try each problem before reading the hint. Explain time and space complexity alou
 ## Resume and interview honesty
 
 - Describe the implemented stack and your own contributions in past tense.
-- Describe OCR, Ollama and vector search as proposed until you build and test them.
+- Distinguish synthetic OCR tests, mocked Ollama responses, a real local model demo and proposed vector search.
 - Do not claim model training, accuracy improvements or production scale without evidence.
 - Bring a small demo using synthetic documents and explain one trade-off per feature.
 - Prepare an answer for what you would improve next, including a measurable test.

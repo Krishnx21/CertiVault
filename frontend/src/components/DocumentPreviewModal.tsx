@@ -7,6 +7,7 @@ import { useState, useEffect, useRef } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { X, FileText, ShieldCheck, Download, Star, Eye, Maximize2, Minimize2 } from "lucide-react";
 import { Document } from "../types.js";
+import { InsightsPanel } from "./InsightsPanel.js";
 import { api } from "../api.js";
 
 interface DocumentPreviewModalProps {
@@ -210,6 +211,10 @@ export function DocumentPreviewModal({
               </div>
             )}
           </div>
+
+          {canDownload && canFavorite && ["image/jpeg", "image/png", "application/pdf"].includes(document.mimeType) && (
+            <InsightsPanel key={document._id} id={document._id} />
+          )}
 
           {/* Document Info */}
           <div className="document-info-grid">

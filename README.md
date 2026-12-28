@@ -2,9 +2,9 @@
 
 # CertiVault
 
-### Secure document management, verification and controlled sharing
+### Document management with local AI, verification and controlled sharing
 
-A full-stack workspace for organizing important files, tracking verification and sharing selected documents through vault invitations.
+A full-stack workspace for summarizing documents with OCR and a local language model, organizing files, tracking verification and sharing selected documents through vault invitations.
 
 ![React](https://img.shields.io/badge/React-20232A?logo=react&logoColor=61DAFB)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
@@ -12,7 +12,7 @@ A full-stack workspace for organizing important files, tracking verification and
 ![MongoDB](https://img.shields.io/badge/MongoDB-47A248?logo=mongodb&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-[Overview](#overview) · [Screenshots](#screenshots) · [Architecture](#architecture) · [Quick start](#quick-start) · [Configuration](#configuration) · [Testing](#testing) · [Deployment](#deployment)
+[Overview](#overview) · [AI Insights](#ai-insights) · [Screenshots](#screenshots) · [Architecture](#architecture) · [Quick start](#quick-start) · [Configuration](#configuration) · [Testing](#testing) · [Deployment](#deployment)
 
 [Interview handbook](INTERVIEW_README.md)
 
@@ -25,6 +25,7 @@ CertiVault combines a document library with verification records and invitation-
 | Capability | What you can do |
 | --- | --- |
 | Document library | Upload, search, filter, preview, download, favorite, archive, restore and delete your files. |
+| AI Insights | Extract text, summarize documents and review suggested categories, issuers and dates. |
 | Verification | Record verification status, inspect checksums and use public verification links. |
 | Vault sharing | Invite members, share all or selected documents, and revoke access. |
 | Shared previews | Open shared documents in a full-screen preview where supported. |
@@ -32,6 +33,34 @@ CertiVault combines a document library with verification records and invitation-
 | Activity | Review recent workspace activity and receive notifications. |
 
 Verification status and checksums support the application's workflow. A checksum alone does not establish a document's authenticity.
+
+## AI Insights
+
+Open one of your documents and choose **Analyze document**. The preview separates the extracted text from a short generated summary, a suggested category, and any supported issuer or dates. You can retry analysis or clear the saved results.
+
+**Example** · For a project presentation, a summary might read “The support agent answers policy questions from official documents and creates a ticket for complaints.” Expand **Extracted text** to compare that sentence with the source.
+
+### How analysis works
+
+1. Express checks ownership and file limits. BullMQ queues the document, owner and run IDs in Redis. The worker retrieves the file from storage.
+2. PDF.js reads selectable text. For images and PDF pages without a text layer, Tesseract.js runs English OCR.
+3. The worker checks text quality before sending up to 6,000 characters to Qwen 2.5 1.5B through local Ollama. A JSON schema constrains generation and Zod validates the response.
+4. Source checks filter unsupported dates, amounts and invoice labels. When the model is unavailable or the summary fails validation, readable source text remains available.
+5. MongoDB stores the analysis with the document. Only the owner can access insights. The React preview polls for completion.
+
+**Limits** · JPEG, PNG or PDF up to 10 MiB. Only the first three PDF pages are processed. A summary can miss context or contain mistakes. Review it against the original. Analysis never changes verification status.
+
+### Run AI locally
+
+After [setting up the app](#quick-start), install [Ollama](https://ollama.com/download) on the worker machine and download the default model.
+
+~~~bash
+ollama pull qwen2.5:1.5b
+~~~
+
+Start Ollama if it is not running. The worker calls `http://127.0.0.1:11434` and needs Redis, MongoDB and access to document storage. A hosted worker cannot reach Ollama on your laptop through that address. Local inference still writes results to your configured MongoDB instance.
+
+[Extraction and inference](backend/src/modules/documents/insights.engine.ts) · [Job lifecycle and access checks](backend/src/modules/documents/insights.ts) · [Regression tests](backend/tests/unit/insights.test.ts) · [Interview questions](INTERVIEW_README.md#ai-insights-interview-questions)
 
 ## Screenshots
 
@@ -55,6 +84,10 @@ flowchart LR
     API --> Storage[S3 or local storage]
     API --> Redis[(Redis)]
     Redis --> Worker[BullMQ workers]
+    Worker --> Extract[PDF.js + Tesseract.js]
+    Extract --> Model[Ollama + Qwen]
+    Model --> Checks[Zod and source checks]
+    Checks --> DB
     Worker --> Email[Email provider]
 ~~~
 
@@ -65,6 +98,7 @@ The API handles authentication and authorization. MongoDB stores accounts, docum
 | Frontend | React, TypeScript, Vite |
 | API | Node.js, Express, TypeScript |
 | Data and jobs | MongoDB, Mongoose, Redis, BullMQ |
+| Document AI | PDF.js, Tesseract.js, Ollama, Qwen 2.5, Zod |
 | Identity | JWT sessions, Google OAuth |
 | Storage | AWS S3 or local disk |
 | Operations | Docker Compose, Kubernetes, Helm, GitHub Actions |
@@ -122,6 +156,7 @@ npm --prefix frontend run dev
 | `JWT_ACCESS_SECRET` | Private signing secret, at least 32 characters |
 | `FRONTEND_ORIGIN` | Allowed frontend origin |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL` | Google sign-in |
+| `OLLAMA_MODEL` | Optional local worker model, defaults to `qwen2.5:1.5b` |
 | `REDIS_URL` | Redis connection for background jobs |
 | `AWS_REGION`, `AWS_S3_BUCKET` | S3 storage when enabled |
 | `AWS_KMS_KEY_ID` | Optional customer-managed KMS key |

@@ -1,0 +1,21 @@
+.insight-panel {
+  display: grid;
+  gap: .75rem;
+  padding: 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: linear-gradient(115deg, #14b8a611, transparent);
+  overflow-wrap: anywhere;
+  min-width: 0;
+  flex: none;
+}
+.insight-panel h3, .insight-panel > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .6rem;
+  margin: 0;
+}
+.insight-panel p { font-size: .9rem; line-height: 1.5; margin: 0; }
+.insight-panel summary { cursor: pointer; font-weight: 600; }
+.insight-panel pre { white-space: pre-wrap; max-height: 14rem; overflow: auto; font: inherit; }
